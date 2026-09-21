@@ -5134,6 +5134,113 @@
     function isApplicationAuthenticated() {
       return applicationAuthState === "authenticated" && Boolean(applicationAuthAccount);
     }
+    // Progression is deliberately separate from the browser workspace.  The
+    // workspace may still retain cosmetic/UI preferences, but homepage-facing
+    // learning progress is hydrated from this private server snapshot only.
+    let playerProgressionState = { status: "idle", data: null };
+    let playerProgressionRefreshPromise = null;
+    let playerProgressionRefreshAccountId = "";
+    let playerProgressionRefreshEpoch = 0;
+    let playerProgressionEpoch = 0;
+
+    function normalizePlayerProgression(data) {
+      const source = data && typeof data === "object" ? data : {};
+      const number = (value) => Math.max(0, Number(value) || 0);
+      const completedLessons = Array.isArray(source.completedLessons)
+        ? source.completedLessons.map((value) => String(value || "")).filter(Boolean)
+        : [];
+      return {
+        xp: number(source.xp),
+        puzzleAttempts: number(source.puzzleAttempts),
+        puzzleCorrect: number(source.puzzleCorrect),
+        puzzleFailed: number(source.puzzleFailed),
+        puzzleAccuracy: source.puzzleAccuracy === null || source.puzzleAccuracy === undefined ? null : number(source.puzzleAccuracy),
+        streak: number(source.streak),
+        dailyPuzzleCompleted: Boolean(source.dailyPuzzleCompleted),
+        dailyGoals: { puzzles: number(source.dailyGoals?.puzzles), puzzleTarget: Math.max(1, number(source.dailyGoals?.puzzleTarget) || 3) },
+        weekly: { xp: number(source.weekly?.xp), puzzles: number(source.weekly?.puzzles), puzzleTarget: Math.max(1, number(source.weekly?.puzzleTarget) || 12) },
+        lessonsCompleted: number(source.lessonsCompleted),
+        completedLessons,
+        duplicate: Boolean(source.duplicate),
+        xpAwarded: number(source.xpAwarded)
+      };
+    }
+
+    function applyPlayerProgression(data) {
+      const next = normalizePlayerProgression(data);
+      playerProgressionState = { status: "ready", data: next };
+      // These mirrors keep existing non-home displays coherent, but never
+      // write the server values back through the profile autosave path.
+      puzzleXp = next.xp;
+      puzzleAttempts = next.puzzleAttempts;
+      puzzleCorrect = next.puzzleCorrect;
+      puzzleFailed = next.puzzleFailed;
+      streak = next.streak;
+      dailyHabit = { ...dailyHabit, streak: next.streak, rewardDate: next.dailyPuzzleCompleted ? getTodayKey() : "" };
+      completedPathLessons.clear();
+      next.completedLessons.forEach((lessonId) => completedPathLessons.add(lessonId));
+      if (applicationAuthAccount?.profileData) {
+        applicationAuthAccount = {
+          ...applicationAuthAccount,
+          profileData: { ...applicationAuthAccount.profileData, xp: next.xp }
+        };
+      }
+      return next;
+    }
+
+    async function refreshPlayerProgression() {
+      const provider = getAuthProvider();
+      if (!isApplicationAuthenticated() || !provider?.getPlayerProgression) return null;
+      const expectedAccountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+      if (playerProgressionRefreshPromise
+        && playerProgressionRefreshAccountId === expectedAccountId
+        && playerProgressionRefreshEpoch === playerProgressionEpoch) return playerProgressionRefreshPromise;
+      playerProgressionState = { ...playerProgressionState, status: "loading" };
+      const refreshEpoch = ++playerProgressionEpoch;
+      const refreshPromise = Promise.resolve(provider.getPlayerProgression())
+        .then((data) => {
+          const currentAccountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+          if (!expectedAccountId || expectedAccountId !== currentAccountId || refreshEpoch !== playerProgressionEpoch) return null;
+          const progress = applyPlayerProgression(data);
+          renderHomeDashboard();
+          renderBeginnerProgress();
+          return progress;
+        })
+        .catch(() => {
+          // Do not substitute another account's local cache if the protected
+          // read fails. The homepage intentionally renders an empty state.
+          if (refreshEpoch !== playerProgressionEpoch) return null;
+          playerProgressionState = { status: "unavailable", data: null };
+          renderHomeDashboard();
+          return null;
+        })
+        .finally(() => {
+          // A pre-sign-out request may finish after a fresh account request.
+          // It must not erase the new request's ownership record.
+          if (playerProgressionRefreshPromise === refreshPromise) {
+            playerProgressionRefreshPromise = null;
+            playerProgressionRefreshAccountId = "";
+            playerProgressionRefreshEpoch = 0;
+          }
+        });
+      playerProgressionRefreshPromise = refreshPromise;
+      playerProgressionRefreshAccountId = expectedAccountId;
+      playerProgressionRefreshEpoch = refreshEpoch;
+      return refreshPromise;
+    }
+
+    async function settlePlayerProgression(eventKey, eventType, activityId, correct, xpAward) {
+      const provider = getAuthProvider();
+      if (!isApplicationAuthenticated() || !provider?.settlePlayerProgression) return null;
+      // A settlement is newer than any in-flight snapshot. Invalidate that
+      // snapshot before awaiting the server so it cannot repaint stale data.
+      playerProgressionEpoch += 1;
+      const result = await provider.settlePlayerProgression(eventKey, eventType, activityId, correct, xpAward);
+      const progress = applyPlayerProgression(result);
+      renderHomeDashboard();
+      renderBeginnerProgress();
+      return progress;
+    }
     const localCoinGrantKey = "checkmateQuest.localCoinGrant.50000.v1";
     const storeDevelopmentMode = (() => {
       try {
@@ -6586,7 +6693,12 @@
       if (completed.size >= beginnerTutorialLessons.length) achievements.add("Beginner Graduate");
       if (firstClear && !rewarded.has(lesson.id)) {
         rewarded.add(lesson.id);
-        addPuzzleXp(lesson.reward.xp);
+        if (isApplicationAuthenticated()) {
+          void settlePlayerProgression(`lesson:${lesson.id}:completed`, "lesson_completed", lesson.id, true, lesson.reward.xp)
+            .catch((error) => console.warn("[Nschess Progression] Lesson settlement failed.", error));
+        } else {
+          addPuzzleXp(lesson.reward.xp);
+        }
         addPuzzleCoins(lesson.reward.coins, "lesson reward");
         savePuzzleState();
         renderPlayerProfile();
@@ -6876,6 +6988,12 @@
         done.addEventListener("click", () => {
           if (card.classList.contains("is-locked")) return;
           if (completedPathLessons.has(id)) return;
+          // This legacy button is a navigation/checklist affordance, not a
+          // verifiable lesson assessment. It must never grant canonical XP.
+          if (isApplicationAuthenticated()) {
+            showCelebration("Continue the guided lesson", "Progress syncs after its checked activity.", "This checklist does not award XP.", { subtle: true });
+            return;
+          }
           completedPathLessons.add(id);
           const xpResult = addPuzzleXp(50);
           savePuzzleState();
@@ -7420,6 +7538,9 @@
 
     function getPuzzleAccuracy(fallback = 100) {
       if (!isApplicationAuthenticated()) return 0;
+      const canonical = playerProgressionState.status === "ready" ? playerProgressionState.data : null;
+      if (canonical) return canonical.puzzleAttempts ? canonical.puzzleAccuracy : fallback;
+      if (playerProgressionState.status === "loading" || playerProgressionState.status === "unavailable") return 0;
       const misses = Math.max(puzzleFailed, puzzleAttempts);
       return puzzleCorrect + misses ? Math.round((puzzleCorrect / (puzzleCorrect + misses)) * 100) : fallback;
     }
@@ -7918,9 +8039,13 @@
     }
 
     function openRealPuzzleExperience(plan = "All") {
-      realPuzzleDifficulty = getRealPuzzleDifficultyForPlan(plan);
+      const daily = String(plan).toLowerCase() === "daily";
+      realPuzzleMode = daily ? "Daily" : "Trainer";
+      realPuzzleDifficulty = daily ? "All" : getRealPuzzleDifficultyForPlan(plan);
       const indexes = getRealPuzzleIndexes();
-      realPuzzleIndex = indexes.find((index) => !realPuzzleSolved.has(realPuzzleBank[index].id)) ?? indexes[0] ?? 0;
+      realPuzzleIndex = daily
+        ? getRealDailyIndex(indexes)
+        : indexes.find((index) => !realPuzzleSolved.has(realPuzzleBank[index].id)) ?? indexes[0] ?? 0;
       renderRealPuzzle();
       document.querySelector('[data-site-tab="puzzles"]')?.click();
       window.setTimeout(() => document.getElementById("realPuzzles")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
@@ -7965,7 +8090,7 @@
       }
 
       if (action === "daily-puzzle") {
-        openRealPuzzleExperience("Easy");
+        openRealPuzzleExperience("Daily");
         return;
       }
 
@@ -14988,36 +15113,20 @@
         ];
         return { goals, weekly, doneCount: 0, weeklyDoneCount: 0, complete: false, weeklyComplete: false, claimed: false, weekClaimed: false, streak: 0 };
       }
-      dailyGoals = normalizeDailyGoalsState(dailyGoals);
-      const puzzleDone = Math.max(0, solvedPuzzles.size - dailyGoals.startSolved);
-      const gameDone = Math.max(0, gameStats.played - dailyGoals.startGames, completedGameHistory.length - dailyGoals.startCompletedGames);
-      const reviewDone = Math.max(0, matchReviews.length - dailyGoals.startReviews);
-      const weekPuzzleDone = Math.max(0, solvedPuzzles.size - dailyGoals.weekStartSolved);
-      const weekGameDone = Math.max(0, gameStats.played - dailyGoals.weekStartGames, completedGameHistory.length - dailyGoals.weekStartCompletedGames);
-      const weekReviewDone = Math.max(0, matchReviews.length - dailyGoals.weekStartReviews);
-      const goals = [
-        { key: "puzzles", label: "Solve 3 puzzles", href: "#puzzles", done: puzzleDone >= 3, value: Math.min(3, puzzleDone), target: 3, progress: `${Math.min(3, puzzleDone)}/3` },
-        { key: "game", label: "Play 1 game", href: "#play", done: gameDone >= 1, value: Math.min(1, gameDone), target: 1, progress: `${Math.min(1, gameDone)}/1` },
-        { key: "review", label: "Review 1 game", href: "#play", done: reviewDone >= 1, value: Math.min(1, reviewDone), target: 1, progress: `${Math.min(1, reviewDone)}/1` }
-      ];
-      const weekly = [
-        { key: "weekly-puzzles", label: "Solve 12 puzzles", href: "#puzzles", done: weekPuzzleDone >= 12, value: Math.min(12, weekPuzzleDone), target: 12, progress: `${Math.min(12, weekPuzzleDone)}/12` },
-        { key: "weekly-games", label: "Play 3 games", href: "#play", done: weekGameDone >= 3, value: Math.min(3, weekGameDone), target: 3, progress: `${Math.min(3, weekGameDone)}/3` },
-        { key: "weekly-reviews", label: "Review 2 games", href: "#play", done: weekReviewDone >= 2, value: Math.min(2, weekReviewDone), target: 2, progress: `${Math.min(2, weekReviewDone)}/2` }
-      ];
-      const doneCount = goals.filter((goal) => goal.done).length;
-      const weeklyDoneCount = weekly.filter((goal) => goal.done).length;
-      return {
-        goals,
-        weekly,
-        doneCount,
-        weeklyDoneCount,
-        complete: doneCount === goals.length,
-        weeklyComplete: weeklyDoneCount === weekly.length,
-        claimed: Boolean(dailyGoals.claimed),
-        weekClaimed: Boolean(dailyGoals.weekClaimed),
-        streak: dailyGoals.streak
-      };
+      const canonical = playerProgressionState.status === "ready" ? playerProgressionState.data : null;
+      if (canonical) {
+        // Only server-settled learning activity appears in authenticated
+        // goals. Local reviews and browser-only game counters are not used as
+        // substitutes for a canonical completion record.
+        const puzzleGoal = Math.min(canonical.dailyGoals.puzzleTarget, canonical.dailyGoals.puzzles);
+        const weeklyPuzzleGoal = Math.min(canonical.weekly.puzzleTarget, canonical.weekly.puzzles);
+        const goals = [{ key: "puzzles", label: `Solve ${canonical.dailyGoals.puzzleTarget} puzzles`, href: "#puzzles", done: puzzleGoal >= canonical.dailyGoals.puzzleTarget, value: puzzleGoal, target: canonical.dailyGoals.puzzleTarget, progress: `${puzzleGoal}/${canonical.dailyGoals.puzzleTarget}` }];
+        const weekly = [{ key: "weekly-puzzles", label: `Solve ${canonical.weekly.puzzleTarget} puzzles`, href: "#puzzles", done: weeklyPuzzleGoal >= canonical.weekly.puzzleTarget, value: weeklyPuzzleGoal, target: canonical.weekly.puzzleTarget, progress: `${weeklyPuzzleGoal}/${canonical.weekly.puzzleTarget}` }];
+        return { goals, weekly, doneCount: Number(goals[0].done), weeklyDoneCount: Number(weekly[0].done), complete: goals[0].done, weeklyComplete: weekly[0].done, claimed: true, weekClaimed: true, streak: canonical.streak };
+      }
+      const unavailableGoals = [{ key: "puzzles", label: "Solve 3 puzzles", href: "#puzzles", done: false, value: 0, target: 3, progress: "—" }];
+      const unavailableWeekly = [{ key: "weekly-puzzles", label: "Solve 12 puzzles", href: "#puzzles", done: false, value: 0, target: 12, progress: "—" }];
+      return { goals: unavailableGoals, weekly: unavailableWeekly, doneCount: 0, weeklyDoneCount: 0, complete: false, weeklyComplete: false, claimed: true, weekClaimed: true, streak: 0 };
     }
 
     function renderMissionItem(goal) {
@@ -15109,7 +15218,9 @@
     function renderHomeRecentGames() {
       const list = document.getElementById("homeRecentGames");
       if (!list) return;
-      const games = getRecentCompletedGames();
+      // Completed-game history still has a browser-only legacy store. Do not
+      // present it as an authenticated player's canonical continuation state.
+      const games = isApplicationAuthenticated() ? [] : getRecentCompletedGames();
       list.setAttribute("aria-busy", "false");
       list.dataset.state = games.length ? "ready" : "empty";
       if (!games.length) {
@@ -15119,7 +15230,7 @@
           createBookText("span", "home-lower-mark home-lower-mark--game", "G"),
           (() => {
             const copy = createBookText("div", "", "");
-            copy.append(createBookText("strong", "", "Your latest board"), createBookText("p", "", "Complete a game and its result will appear here."));
+            copy.append(createBookText("strong", "", "Your latest board"), createBookText("p", "", isApplicationAuthenticated() ? "Server-backed game history will appear here." : "Complete a game and its result will appear here."));
             return copy;
           })(),
           (() => {
@@ -15275,41 +15386,63 @@
       if (!welcome) return;
 
       const authenticated = isApplicationAuthenticated();
-      const safeGameStats = authenticated ? gameStats : { played: 0, wins: 0, draws: 0 };
-      const safePuzzleXp = authenticated ? puzzleXp : 0;
-      const shortLessonsDone = authenticated ? readShortLessonState().completed.length : 0;
-      const lessonCount = authenticated ? completedPathLessons.size + shortLessonsDone : 0;
+      const canonicalProgress = authenticated && playerProgressionState.status === "ready" ? playerProgressionState.data : null;
+      const profileWins = Math.max(0, Number(applicationAuthAccount?.profileData?.wins) || 0);
+      const profileLosses = Math.max(0, Number(applicationAuthAccount?.profileData?.losses) || 0);
+      const profileDraws = Math.max(0, Number(applicationAuthAccount?.profileData?.draws) || 0);
+      const safeGameStats = authenticated ? { played: profileWins + profileLosses + profileDraws, wins: profileWins, draws: profileDraws } : { played: 0, wins: 0, draws: 0 };
+      const safePuzzleXp = canonicalProgress ? canonicalProgress.xp : 0;
+      const lessonCount = canonicalProgress ? canonicalProgress.lessonsCompleted : 0;
       const profileSnapshot = renderPlayerProfile();
-      const needsTactics = authenticated && puzzleAttempts > puzzleCorrect;
-      const completedToday = authenticated && dailyHabit.rewardDate === getTodayKey();
+      const needsTactics = Boolean(canonicalProgress && canonicalProgress.puzzleAttempts > canonicalProgress.puzzleCorrect);
+      const completedToday = Boolean(canonicalProgress?.dailyPuzzleCompleted);
       const nextLesson = Math.max(1, lessonCount + 1);
-      const focus = getSingleCoachFocus();
+      const focus = canonicalProgress
+        ? (canonicalProgress.puzzleAttempts === 0
+          ? { skill: "Daily puzzle", weaknessKey: "tactics", practice: "solve your first verified puzzle", related: "Start a puzzle", href: "#puzzles" }
+          : canonicalProgress.puzzleAccuracy < 70
+            ? { skill: "Tactics", weaknessKey: "tactics", practice: "slow down and scan checks, captures, and threats", related: "Tactics practice", href: "#puzzles" }
+            : { skill: "Training rhythm", weaknessKey: "tactics", practice: "keep your verified puzzle streak moving", related: "Daily puzzle", href: "#puzzles" })
+        : { skill: "Daily puzzle", weaknessKey: "tactics", practice: "solve a verified puzzle", related: "Daily puzzle", href: "#puzzles" };
       const profileName = authenticated ? String(profileSnapshot?.name || readLearnerProfile().name || "").trim() : "";
-      const currentStreak = profileSnapshot?.streak ?? dailyHabit.streak;
-      const masteredThemes = getMasteredTacticalThemes();
-      const unlockedSkills = getUnlockedLearningSkills();
-      const learningMinutes = getLearningMinutes(lessonCount);
-      const welcomeDelta = authenticated ? getWelcomeBackDelta(lessonCount) : { text: "Your move is ready.", changed: false };
-      const weeklyRecap = getWeeklyHomeRecap();
+      const currentStreak = canonicalProgress?.streak ?? 0;
+      const masteredThemes = [];
+      const unlockedSkills = [];
+      const learningMinutes = canonicalProgress ? Math.round((canonicalProgress.puzzleAttempts * 0.75) + (lessonCount * 3)) : 0;
       const weeklySummaryEnabled = authenticated && readLearnerProfile().weeklySummary !== "off";
       const weeklyGoal = document.getElementById("homeWeeklyGoal");
       const weeklyGoalTarget = 120;
       if (weeklyGoal) {
-        const earned = Math.min(weeklyGoalTarget, weeklyRecap.xp);
-        weeklyGoal.textContent = weeklyRecap.xp >= weeklyGoalTarget
+        const weeklyXp = canonicalProgress?.weekly?.xp;
+        const earned = Math.min(weeklyGoalTarget, Number(weeklyXp) || 0);
+        weeklyGoal.textContent = canonicalProgress && weeklyXp >= weeklyGoalTarget
           ? "Weekly goal reached"
-          : `Week goal: ${earned}/${weeklyGoalTarget} XP`;
-        weeklyGoal.title = `${weeklyRecap.games} ${weeklyRecap.games === 1 ? "game" : "games"} this week. Next focus: ${weeklyRecap.focus}.`;
+          : canonicalProgress ? `Week goal: ${earned}/${weeklyGoalTarget} XP` : "Week goal: —";
+        weeklyGoal.title = canonicalProgress
+          ? "Server-settled learning XP earned this week."
+          : "Progression is loading.";
       }
       const dailyGoal = document.getElementById("homeDailyGoal");
       const dailyGoalProgress = getDailyGoalsProgress();
       if (dailyGoal) {
-        dailyGoal.textContent = dailyGoalProgress.complete
-          ? "Daily complete"
-          : `Daily: ${dailyGoalProgress.doneCount}/${dailyGoalProgress.goals.length}`;
-        dailyGoal.title = dailyGoalProgress.complete
-          ? "All daily goals are complete."
-          : `${dailyGoalProgress.goals.length - dailyGoalProgress.doneCount} daily ${dailyGoalProgress.goals.length - dailyGoalProgress.doneCount === 1 ? "goal" : "goals"} left.`;
+        if (canonicalProgress) {
+          // The authenticated home summary is a direct projection of the
+          // private progression snapshot. Do not collapse its puzzle count
+          // into completed-goal objects or consult browser-local goals.
+          const target = Math.max(1, Number(canonicalProgress.dailyGoals?.puzzleTarget) || 0);
+          const puzzles = Math.min(target, Math.max(0, Number(canonicalProgress.dailyGoals?.puzzles) || 0));
+          dailyGoal.textContent = `Daily: ${puzzles}/${target}`;
+          dailyGoal.title = canonicalProgress.dailyPuzzleCompleted
+            ? "Today's Daily Puzzle is complete."
+            : `${Math.max(0, target - puzzles)} puzzle${target - puzzles === 1 ? "" : "s"} toward today's server-settled goal.`;
+        } else {
+          dailyGoal.textContent = dailyGoalProgress.complete
+            ? "Daily complete"
+            : `Daily: ${dailyGoalProgress.doneCount}/${dailyGoalProgress.goals.length}`;
+          dailyGoal.title = dailyGoalProgress.complete
+            ? "All daily goals are complete."
+            : `${dailyGoalProgress.goals.length - dailyGoalProgress.doneCount} daily ${dailyGoalProgress.goals.length - dailyGoalProgress.doneCount === 1 ? "goal" : "goals"} left.`;
+        }
       }
       const setHomeStat = (id, value, detail = "") => {
         const stat = document.getElementById(id);
@@ -15339,23 +15472,25 @@
 
       welcome.textContent = profileName ? `Welcome back, ${profileName}.` : lessonCount || safePuzzleXp ? "Welcome back." : "Welcome. Start small.";
       if (delta) {
-        const weeklyLine = weeklyRecap.hasActivity
-          ? `This week: ${weeklyRecap.xp} XP, ${weeklyRecap.games} ${weeklyRecap.games === 1 ? "game" : "games"}${weeklyRecap.wins ? `, ${weeklyRecap.wins} win${weeklyRecap.wins === 1 ? "" : "s"}` : ""}. Next focus: ${weeklyRecap.focus}.`
+        const weeklyLine = canonicalProgress?.weekly?.xp
+          ? `This week: ${canonicalProgress.weekly.xp} server-settled XP. Next focus: ${focus.practice}.`
           : "";
-        delta.textContent = weeklySummaryEnabled && weeklyLine ? weeklyLine : welcomeDelta.text;
-        delta.classList.toggle("is-new", weeklySummaryEnabled && weeklyRecap.hasActivity ? true : welcomeDelta.changed);
+        delta.textContent = weeklySummaryEnabled && weeklyLine
+          ? weeklyLine
+          : canonicalProgress ? "Your next verified activity is ready." : "Progression is loading.";
+        delta.classList.toggle("is-new", Boolean(weeklySummaryEnabled && weeklyLine));
       }
       setHomeStat("homeGamesPlayed", formatProfileNumber(safeGameStats.played), safeGameStats.played ? `${safeGameStats.wins || 0} wins recorded` : "Play one friendly AI game to start this stat.");
-      setHomeStat("homeThemesMastered", formatProfileNumber(masteredThemes.length), masteredThemes.length ? masteredThemes.join(", ") : "Solve two puzzles from one theme to master it.");
+      setHomeStat("homeThemesMastered", canonicalProgress ? "—" : "—", "Theme milestones are not claimed until their server catalog is available.");
       setHomeStat("homeStreak", `${formatProfileNumber(currentStreak)} days`, currentStreak ? "Keep the tiny daily habit alive." : "Finish one daily puzzle to start a streak.");
       setHomeStat("homeLearningTime", formatLearningTime(learningMinutes), "Estimated from completed lessons, puzzles, attempts, and games.");
-      setHomeStat("homeSkillsUnlocked", formatProfileNumber(unlockedSkills.length), unlockedSkills.length ? unlockedSkills.join(", ") : "First unlock: solve one puzzle.");
-      setHomeStat("homeXp", `${formatProfileNumber(profileSnapshot?.xp ?? safePuzzleXp)} XP`, `${lessonCount} lessons done`);
+      setHomeStat("homeSkillsUnlocked", canonicalProgress ? "—" : "—", "Skill milestones are not claimed until their server catalog is available.");
+      setHomeStat("homeXp", canonicalProgress ? `${formatProfileNumber(canonicalProgress.xp)} XP` : "—", canonicalProgress ? `${lessonCount} lessons done` : "Progression is loading.");
       const homePuzzleAccuracy = document.getElementById("homePuzzleAccuracy");
       if (homePuzzleAccuracy) {
-        homePuzzleAccuracy.textContent = authenticated && puzzleAttempts ? `${getPuzzleAccuracy(0)}%` : "—";
-        homePuzzleAccuracy.title = authenticated && puzzleAttempts
-          ? "Based on recorded puzzle attempts."
+        homePuzzleAccuracy.textContent = canonicalProgress?.puzzleAttempts ? `${canonicalProgress.puzzleAccuracy}%` : "—";
+        homePuzzleAccuracy.title = canonicalProgress?.puzzleAttempts
+          ? "Based on server-settled puzzle attempts."
           : "Solve a puzzle to establish accuracy.";
       }
       const mainRating = document.getElementById("homeMainRating");
@@ -28641,7 +28776,19 @@
         if (firstSolve) {
           realPuzzleSolved.add(puzzle.id);
           const reward = getRealPuzzleReward(puzzle, seconds);
-          const xpResult = addPuzzleXp(reward.xp);
+          const dailyActivity = realPuzzleMode === "Daily";
+          const progressionEventKey = `puzzle:${dailyActivity ? `daily:${getTodayKey()}:` : ""}${puzzle.id}:success`;
+          const progressionActivityId = dailyActivity ? `daily:${getTodayKey()}:${puzzle.id}` : `puzzle:${puzzle.id}`;
+          // The move line has already been validated by the real-puzzle
+          // engine.  The server ledger is the reward/progress authority; do
+          // not add authenticated XP to the browser workspace first.
+          const xpResult = { levelUp: false };
+          if (isApplicationAuthenticated()) {
+            void settlePlayerProgression(progressionEventKey, "puzzle_attempt", progressionActivityId, true, reward.xp)
+              .catch((error) => console.warn("[Nschess Progression] Puzzle settlement failed.", error));
+          } else {
+            addPuzzleXp(reward.xp);
+          }
           addPuzzleCoins(reward.coins, "puzzle reward");
           addExtraRewards(reward);
           realPuzzleCoinsEarned += reward.coins;
@@ -28692,6 +28839,15 @@
         realPuzzleAttempts += 1;
         realPuzzleFailed += 1;
         realPuzzleStreak = 0;
+        if (isApplicationAuthenticated()) {
+          const dailyActivity = realPuzzleMode === "Daily";
+          const eventKey = `puzzle:${dailyActivity ? `daily:${getTodayKey()}:` : ""}${realPuzzleBank[realPuzzleIndex]?.id || "unknown"}:failure:${realPuzzleTransitionId}:${realPuzzleMistakes}`;
+          const activityId = dailyActivity
+            ? `daily:${getTodayKey()}:${realPuzzleBank[realPuzzleIndex]?.id || "unknown"}`
+            : `puzzle:${realPuzzleBank[realPuzzleIndex]?.id || "unknown"}`;
+          void settlePlayerProgression(eventKey, "puzzle_attempt", activityId, false, 0)
+            .catch((error) => console.warn("[Nschess Progression] Puzzle attempt settlement failed.", error));
+        }
         updateRealPuzzleRating(realPuzzleMode === "Battle" ? -10 : -6);
         realPuzzleSelected = "";
         realPuzzleLegalMoves = [];
@@ -31006,6 +31162,14 @@
           p_dedupe_key: String(dedupeKey || ""),
           p_payload: payload && typeof payload === "object" ? payload : {}
         }),
+        getPlayerProgression: () => callFriendRpc("get_player_progression"),
+        settlePlayerProgression: (eventKey, eventType, activityId, correct, xpAward) => callFriendRpc("settle_player_progression", {
+          p_event_key: String(eventKey || ""),
+          p_event_type: String(eventType || ""),
+          p_activity_id: String(activityId || ""),
+          p_correct: correct === null || correct === undefined ? null : Boolean(correct),
+          p_xp_award: Math.max(0, Math.min(250, Number(xpAward) || 0))
+        }),
         updateActivityVisibility: (visibility) => callFriendRpc("update_activity_visibility", {
           p_visibility: String(visibility || "friends")
         }),
@@ -31968,6 +32132,14 @@
       setStoreAuthState(status === "loading" ? "unknown" : status);
       cloudProfileReady = false;
       window.clearTimeout(cloudProfileSyncTimer);
+      playerProgressionEpoch += 1;
+      serverProfileRefreshEpoch += 1;
+      playerProgressionState = { status: "idle", data: null };
+      // Do not let an old account's in-flight RPC suppress the next login's
+      // canonical hydration. Its guarded continuation will self-discard.
+      playerProgressionRefreshPromise = null;
+      playerProgressionRefreshAccountId = "";
+      playerProgressionRefreshEpoch = 0;
       cloudProfileSyncTimer = 0;
       setCloudProfileSyncStatus("idle");
       window.clearTimeout(progressSnapshotTimer);
@@ -32057,6 +32229,7 @@
       void refreshServerStoreState().catch(() => {});
       void refreshStoreGiftInbox();
       startFriendPresence();
+      void refreshPlayerProgression();
       startFriendNetworkSync();
       void refreshSocialActivity();
       ensureSocialActivityRealtime();
@@ -32642,6 +32815,7 @@
     function setCloudProfileSyncStatus(status = "idle") {
       if (document.documentElement) document.documentElement.dataset.profileSyncStatus = String(status || "idle");
     }
+    let serverProfileRefreshEpoch = 0;
 
     async function refreshServerAuthoritativeProfile() {
       const provider = getAuthProvider();
@@ -32650,23 +32824,40 @@
       serverProfileRefreshPromise = Promise.resolve(provider.getSession())
         .then((account) => {
           // A session can resolve just before sign-out.  Do not let that
+      const expectedAccountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+      const refreshEpoch = ++serverProfileRefreshEpoch;
           // already-started refresh re-apply profile data after the auth
           // provider has cleared its cached account.
           const currentAccount = provider.getCachedAccount?.() || null;
-          if (!account || !currentAccount || String(currentAccount.authUserId || currentAccount.publicId || "") !== String(account.authUserId || account.publicId || "")) return null;
-          applySupabaseProfileData(account, { preferRemote: true });
+          const currentAccountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+          const refreshedAccountId = String(account?.authUserId || account?.publicId || "");
+          if (!account || !currentAccount || !expectedAccountId
+            || expectedAccountId !== currentAccountId
+            || expectedAccountId !== refreshedAccountId
+            || refreshEpoch !== serverProfileRefreshEpoch) return null;
+          // Home Elo reads applicationAuthAccount.profileData. The session
+          // refresh already fetched the server profile, so publish that exact
+          // same-account snapshot before rendering rather than retaining the
+          // login-time rating in application state.
+          applicationAuthAccount = {
+            ...applicationAuthAccount,
+            ...account,
+            profileData: normalizeSupabaseProfileData(account.profileData)
+          };
+          applySupabaseProfileData(applicationAuthAccount, { preferRemote: true });
           cloudProfileSignature = "";
           renderLearnerProfile();
           renderHomeDashboard();
           renderInGamePlayerCard();
+          void refreshPlayerProgression();
           updateAiPlayerHeader();
           // Profile refresh can arrive after the initial auth render. Repaint
           // every shared identity surface so server-owned avatar/title/flag
           // changes cannot remain trapped in storage while the navbar keeps
           // the pre-hydration glyph.
           renderPlayerIdentityExtras(getDragonProfileSnapshot());
-          renderAuthUi(account, false);
-          return account;
+          renderAuthUi(applicationAuthAccount, false);
+          return applicationAuthAccount;
         })
         .catch(() => null)
         .finally(() => { serverProfileRefreshPromise = null; });
