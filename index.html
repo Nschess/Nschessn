@@ -157,14 +157,6 @@
         </nav>
 
         <div class="home-command-grid">
-          <section class="home-next-move" aria-labelledby="home-next-move-title">
-            <div class="home-card-heading"><div><p class="home-command-kicker">Personalized focus</p><h2 id="home-next-move-title">Your Next Move</h2></div><span class="home-next-mark" aria-hidden="true">&#10022;</span></div>
-            <p class="home-next-reason" id="homeNextReason">Solve today's puzzle for XP and coins.</p>
-            <a class="button home-next-action" href="#puzzles" id="homeNextAction" data-home-action="daily-puzzle">Start daily puzzle</a>
-            <p class="home-insight" id="homeInsight">One clear idea is enough for today's session.</p>
-            <div class="home-next-recommendations" id="homeRecommendations" aria-label="Other useful activities"></div>
-          </section>
-
           <section class="home-progress-panel" aria-labelledby="home-progress-title">
             <div class="home-card-heading"><div><p class="home-command-kicker">Your position</p><h2 id="home-progress-title">Progress</h2></div><span class="home-progress-summary">Small gains, clearly tracked</span></div>
             <div class="home-progress-stats" aria-label="Your chess progress">
@@ -187,10 +179,16 @@
           </div>
         </section>
 
-        <section class="home-session-card home-command-session" id="homeSessionCard" aria-live="polite">
-          <div class="home-session-copy"><span class="home-session-kicker">Daily session</span><strong id="homeSessionTitle">One calm move</strong><p id="homeSessionCopy">Your next step appears here.</p><span class="home-session-meta" id="homeSessionMeta">On this device</span></div>
-          <a class="button secondary" id="homeSessionAction" href="#puzzles" data-home-action="puzzle-plan" data-home-plan="adaptive">Continue</a>
-          <div class="home-session-ritual" id="homeSessionRitual" aria-label="Today's three-step ritual"></div>
+        <section class="home-session-card home-command-session training-hub" id="homeSessionCard" aria-labelledby="homeSessionHeading" aria-live="polite">
+          <div class="home-session-copy"><span class="home-session-kicker">Build Your Game · Training hub</span><strong id="homeSessionHeading">Train with purpose</strong><strong class="home-session-title" id="homeSessionTitle">Your next verified activity</strong><p id="homeSessionCopy">Sign in to load your canonical training plan.</p><span class="home-session-meta" id="homeSessionMeta">Canonical progress loading</span></div>
+          <a class="button secondary" id="homeSessionAction" href="#login">Open plan</a>
+          <div class="training-hub-grid" id="homeTrainingHubMetrics" aria-label="Training hub progress">
+            <article class="training-hub-metric"><span>Today</span><strong id="homeTrainingDaily">Daily —</strong><small id="homeTrainingDailyStatus">Sign in to load progress</small></article>
+            <article class="training-hub-metric"><span>Continue learning</span><strong id="homeTrainingLesson">Your next lesson</strong><small id="homeTrainingLessonStatus">Canonical progress is loading</small></article>
+            <article class="training-hub-metric"><span>Momentum</span><strong id="homeTrainingMomentum">Elo — · XP — · Accuracy —</strong><small>Server-settled player progress</small></article>
+            <a class="training-hub-metric training-hub-milestone" id="homeTrainingMilestoneLink" href="#puzzles" data-home-action="daily-puzzle"><span>Next milestone</span><strong id="homeTrainingMilestone">Start your training plan</strong><small>Presentation milestone · not a reward claim</small></a>
+          </div>
+          <div class="home-session-ritual" id="homeSessionRitual" aria-label="Today's verified training step"></div>
           <details class="home-mission-dock" id="homeDailyGoals" aria-label="Daily and weekly missions">
             <summary class="home-mission-summary"><span>Daily missions</span><strong id="dailyGoalsProgress">0/3</strong></summary>
             <div class="home-mission-dock-content">

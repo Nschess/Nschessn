@@ -4921,6 +4921,10 @@
       }));
     }
     beginnerTutorialLessons.push(...buildBeginnerTutorialPack());
+    const supportedTrainingLessonOrder = Object.freeze(beginnerTutorialLessons.map((lesson) => ({ id: lesson.id, title: lesson.title })));
+    const supportedTrainingLessonIds = new Set(supportedTrainingLessonOrder.map((lesson) => lesson.id));
+    const TRAINING_HUB_ACCURACY_THRESHOLD = 70;
+    const TRAINING_HUB_WEEKLY_XP_TARGET = 120;
     const beginnerBotStorageKey = "checkmateQuestBeginnerBots";
     const beginnerBots = [
       ["bot-pebble", "Pebble Pawn", "P", 200, "Tiny steps", "King's Pawn", "I move simply and love safe pawns."],
@@ -5345,6 +5349,79 @@
         completedLessons,
         duplicate: Boolean(source.duplicate),
         xpAwarded: number(source.xpAwarded)
+      };
+    }
+
+    // Pure presentation model for the compact Build Your Game surface. It
+    // accepts only the canonical snapshot and authoritative profile rating;
+    // it never mutates progression or consults browser-local counters.
+    function getTrainingHubModel({ progression = null, profileRating = null } = {}) {
+      const rating = Number(profileRating);
+      const elo = Number.isFinite(rating) && rating > 0 ? Math.max(400, Math.round(rating)) : null;
+      if (!progression || typeof progression !== "object") {
+        return {
+          status: "unavailable",
+          recommendation: { label: "Your next verified activity", reason: "Sign in to load your training plan.", action: "Sign in", href: "#login" },
+          daily: { puzzles: 0, target: 3, completed: false, remaining: 3 },
+          streak: 0,
+          nextLesson: null,
+          lessonsCompleted: 0,
+          elo,
+          weeklyXp: 0,
+          puzzleAccuracy: null,
+          nextMilestone: { label: "Start your training plan", detail: "Sign in to unlock canonical progress." }
+        };
+      }
+      const attempts = Math.max(0, Number(progression.puzzleAttempts) || 0);
+      const accuracy = progression.puzzleAccuracy === null || progression.puzzleAccuracy === undefined
+        ? null
+        : Math.max(0, Number(progression.puzzleAccuracy) || 0);
+      const target = Math.max(1, Number(progression.dailyGoals?.puzzleTarget) || 3);
+      const puzzles = Math.min(target, Math.max(0, Number(progression.dailyGoals?.puzzles) || 0));
+      const weeklyXp = Math.max(0, Number(progression.weekly?.xp) || 0);
+      const completedLessons = new Set((Array.isArray(progression.completedLessons) ? progression.completedLessons : [])
+        .map(String)
+        .filter((lessonId) => supportedTrainingLessonIds.has(lessonId)));
+      const nextLesson = supportedTrainingLessonOrder.find((lesson) => !completedLessons.has(lesson.id)) || null;
+      let recommendation;
+      if (puzzles < target && !Boolean(progression.dailyPuzzleCompleted)) {
+        recommendation = { label: "Complete today's Daily Puzzle", reason: `${target - puzzles} verified puzzle${target - puzzles === 1 ? "" : "s"} left in today's goal.`, action: "Open Daily Puzzle", href: "#puzzles", homeAction: "daily-puzzle" };
+      } else if (attempts > 0 && accuracy !== null && accuracy < TRAINING_HUB_ACCURACY_THRESHOLD) {
+        recommendation = { label: "Sharpen your tactics", reason: `Your server-settled puzzle accuracy is ${accuracy}%. Practice one focused pattern next.`, action: "Train tactics", href: "#puzzles", homeAction: "puzzle-plan", homePlan: "Tactics" };
+      } else if (nextLesson) {
+        recommendation = { label: `Continue ${nextLesson.title}`, reason: "Your next supported lesson is ready in the guided path.", action: "Open lesson", href: "#paths" };
+      } else if (weeklyXp < TRAINING_HUB_WEEKLY_XP_TARGET) {
+        recommendation = { label: "Keep your weekly rhythm", reason: `${TRAINING_HUB_WEEKLY_XP_TARGET - weeklyXp} XP left in this week's target.`, action: "Start a short session", href: "#puzzles", homeAction: "puzzle-plan", homePlan: "adaptive" };
+      } else {
+        recommendation = { label: "Play a focused game", reason: "Your core goals are on track. Add one real game to keep learning.", action: "Play a game", href: "#play", siteTab: "play", sitePanel: "play" };
+      }
+      const streak = Math.max(0, Number(progression.streak) || 0);
+      const dailyComplete = Boolean(progression.dailyPuzzleCompleted);
+      const milestone = puzzles < target && !dailyComplete
+        ? { label: `${puzzles}/${target} Daily puzzles`, detail: `${target - puzzles} more to complete today's goal.` }
+        : puzzles < target && dailyComplete
+          ? { label: `${puzzles}/${target} Daily goal progress`, detail: "Daily Puzzle complete; this is broader goal progress." }
+        : weeklyXp < TRAINING_HUB_WEEKLY_XP_TARGET
+          ? { label: `${weeklyXp}/${TRAINING_HUB_WEEKLY_XP_TARGET} weekly XP`, detail: `${TRAINING_HUB_WEEKLY_XP_TARGET - weeklyXp} XP to this week's target.` }
+          : nextLesson
+            ? { label: `Next: ${nextLesson.title}`, detail: "Complete the next supported lesson." }
+            : (() => {
+              const nextLevel = learnerLevels.find((level) => level[1] > Math.max(0, Number(progression.xp) || 0));
+              return nextLevel
+                ? { label: nextLevel[0], detail: `${nextLevel[1] - Math.max(0, Number(progression.xp) || 0)} XP to the next UI tier.` }
+                : { label: "Training rhythm established", detail: "Keep a steady weekly practice habit." };
+            })();
+      return {
+        status: "ready",
+        recommendation,
+        daily: { puzzles, target, completed: dailyComplete, remaining: target - puzzles },
+        streak,
+        nextLesson,
+        lessonsCompleted: completedLessons.size,
+        elo,
+        weeklyXp,
+        puzzleAccuracy: accuracy,
+        nextMilestone: milestone
       };
     }
 
@@ -14877,23 +14954,35 @@
       }
     }
 
-    function renderPremiumHomeExperience({ focus, focusPuzzlePlan, nextStep, latestReadyReview }) {
+    function renderPremiumHomeExperience({ focus, focusPuzzlePlan, nextStep, trainingHub }) {
       const profile = isApplicationAuthenticated() ? readLearnerProfile() : {};
       const minutes = [5, 10, 15].includes(Number(profile.sessionMinutes)) ? Number(profile.sessionMinutes) : 10;
-      const sessionStep = latestReadyReview
-        ? ["Turn your latest game into one useful pattern.", "#play", "Review one moment", "continue-review", ""]
+      const sessionStep = trainingHub?.status === "ready"
+        ? [trainingHub.recommendation.reason, trainingHub.recommendation.href, trainingHub.recommendation.action, trainingHub.recommendation.homeAction || "", trainingHub.recommendation.homePlan || ""]
         : nextStep;
       const coachVoice = getPremiumSessionVoice(focus, sessionStep, minutes);
       const sessionTitle = document.getElementById("homeSessionTitle");
       const sessionCopy = document.getElementById("homeSessionCopy");
       const sessionMeta = document.getElementById("homeSessionMeta");
       const sessionWhy = document.getElementById("homeSessionWhy");
-      if (sessionTitle) sessionTitle.textContent = `${minutes}-minute focus: ${focus.skill}`;
-      if (sessionCopy) sessionCopy.textContent = coachVoice.session;
-      if (sessionMeta) sessionMeta.textContent = `${minutes} minutes · this device`;
-      if (sessionWhy) sessionWhy.textContent = coachVoice.why;
+      if (sessionTitle) sessionTitle.textContent = trainingHub?.status === "ready" ? trainingHub.recommendation.label : `${minutes}-minute focus: ${focus.skill}`;
+      if (sessionCopy) sessionCopy.textContent = trainingHub?.status === "ready" ? trainingHub.recommendation.reason : coachVoice.session;
+      if (sessionMeta) sessionMeta.textContent = trainingHub?.status === "ready"
+        ? `${trainingHub.elo ?? "—"} Elo · ${trainingHub.weeklyXp} XP this week`
+        : `${minutes} minutes · this device`;
+      if (sessionWhy) sessionWhy.textContent = trainingHub?.status === "ready" ? `Why now: ${trainingHub.recommendation.reason}` : coachVoice.why;
       setPremiumHomeAction(document.getElementById("homeSessionAction"), sessionStep);
-      const daily = getDailyGoalsProgress();
+      const daily = trainingHub?.status === "ready"
+        ? {
+          doneCount: trainingHub.daily.completed ? 1 : 0,
+          goals: [{ key: "puzzles", label: "Daily Puzzle", href: "#puzzles", done: trainingHub.daily.completed, value: trainingHub.daily.puzzles, target: trainingHub.daily.target, progress: `${trainingHub.daily.puzzles}/${trainingHub.daily.target}` }],
+          complete: trainingHub.daily.completed,
+          claimed: true,
+          streak: trainingHub.streak
+        }
+        : isApplicationAuthenticated()
+          ? { doneCount: 0, goals: [{ key: "puzzles", label: "Daily Puzzle", href: "#login", done: false, value: 0, target: 3, progress: "Loading" }], complete: false, claimed: false, streak: 0 }
+          : getDailyGoalsProgress();
       const ritual = document.getElementById("homeSessionRitual");
       if (ritual) {
         ritual.setAttribute("aria-label", `Today’s ritual: ${daily.doneCount} of ${daily.goals.length} complete`);
@@ -14904,7 +14993,6 @@
           link.setAttribute("aria-label", `${goal.label}: ${goal.done ? "complete" : goal.progress}`);
           if (goal.key === "puzzles") { link.dataset.homeAction = "puzzle-plan"; link.dataset.homePlan = "adaptive"; }
           if (goal.key === "game") { link.dataset.siteTab = "play"; link.dataset.sitePanel = "play"; }
-          if (goal.key === "review" && latestReadyReview) { link.dataset.homeAction = "continue-review"; link.dataset.siteTab = "play"; link.dataset.sitePanel = "play"; }
           link.addEventListener("click", () => trackProductSignal("daily_ritual_opened", { focus: goal.key }));
           const marker = createBookText("span", "home-session-ritual-mark", goal.done ? "✓" : String(index + 1));
           const copy = document.createElement("span");
@@ -14913,6 +15001,45 @@
           link.append(marker, copy);
           return link;
         }));
+      }
+
+      const hubDaily = document.getElementById("homeTrainingDaily");
+      const hubDailyStatus = document.getElementById("homeTrainingDailyStatus");
+      const hubLesson = document.getElementById("homeTrainingLesson");
+      const hubLessonStatus = document.getElementById("homeTrainingLessonStatus");
+      const hubMomentum = document.getElementById("homeTrainingMomentum");
+      const hubMilestone = document.getElementById("homeTrainingMilestone");
+      const hubMilestoneLink = document.getElementById("homeTrainingMilestoneLink");
+      if (trainingHub?.status === "ready") {
+        if (hubDaily) hubDaily.textContent = `Daily ${trainingHub.daily.puzzles}/${trainingHub.daily.target}`;
+        if (hubDailyStatus) hubDailyStatus.textContent = trainingHub.daily.completed
+          ? `Daily Puzzle complete · Streak ${trainingHub.streak} day${trainingHub.streak === 1 ? "" : "s"} · ${trainingHub.daily.puzzles}/${trainingHub.daily.target} goal progress`
+          : `Streak ${trainingHub.streak} day${trainingHub.streak === 1 ? "" : "s"} · ${trainingHub.daily.remaining} goal progress remaining`;
+        if (hubLesson) hubLesson.textContent = trainingHub.nextLesson ? trainingHub.nextLesson.title : "All supported lessons complete";
+        if (hubLessonStatus) hubLessonStatus.textContent = `${trainingHub.lessonsCompleted} completed · guided path`;
+        const accuracyLabel = trainingHub.puzzleAccuracy === null ? "Accuracy —" : `Accuracy ${trainingHub.puzzleAccuracy}%`;
+        if (hubMomentum) hubMomentum.textContent = `${trainingHub.elo ?? "—"} Elo · ${trainingHub.weeklyXp} XP this week · ${accuracyLabel}`;
+        if (hubMilestone) hubMilestone.textContent = trainingHub.nextMilestone.label;
+        if (hubMilestoneLink) {
+          const milestoneLesson = trainingHub.nextLesson && trainingHub.nextMilestone.label.startsWith("Next:");
+          hubMilestoneLink.href = milestoneLesson ? "#paths" : "#puzzles";
+          if (milestoneLesson) {
+            delete hubMilestoneLink.dataset.homeAction;
+            delete hubMilestoneLink.dataset.homePlan;
+          } else {
+            const dailyActionAvailable = trainingHub.daily.remaining > 0 && !trainingHub.daily.completed;
+            hubMilestoneLink.dataset.homeAction = dailyActionAvailable ? "daily-puzzle" : "puzzle-plan";
+            hubMilestoneLink.dataset.homePlan = dailyActionAvailable ? "" : "adaptive";
+          }
+        }
+      } else {
+        if (hubDaily) hubDaily.textContent = "Daily —";
+        if (hubDailyStatus) hubDailyStatus.textContent = "Sign in to load progress";
+        if (hubLesson) hubLesson.textContent = "Your next lesson";
+        if (hubLessonStatus) hubLessonStatus.textContent = "Canonical progress is loading";
+        if (hubMomentum) hubMomentum.textContent = "Elo — · XP — · Accuracy —";
+        if (hubMilestone) hubMilestone.textContent = "Start your training plan";
+        if (hubMilestoneLink) { hubMilestoneLink.href = "#login"; delete hubMilestoneLink.dataset.homeAction; delete hubMilestoneLink.dataset.homePlan; }
       }
 
       const reward = document.getElementById("homeSessionReward");
@@ -15569,10 +15696,7 @@
     function renderHomeDashboard() {
       const welcome = document.getElementById("homeWelcome");
       const delta = document.getElementById("homeWelcomeDelta");
-      const recs = document.getElementById("homeRecommendations");
       const unlocks = document.getElementById("homeUnlocks");
-      const nextReason = document.getElementById("homeNextReason");
-      const nextAction = document.getElementById("homeNextAction");
       const heroContinue = document.getElementById("heroContinueLearning");
       if (!welcome) return;
 
@@ -15597,9 +15721,10 @@
         : { skill: "Daily puzzle", weaknessKey: "tactics", practice: "solve a verified puzzle", related: "Daily puzzle", href: "#puzzles" };
       const profileName = authenticated ? String(profileSnapshot?.name || readLearnerProfile().name || "").trim() : "";
       const currentStreak = canonicalProgress?.streak ?? 0;
-      const masteredThemes = [];
       const unlockedSkills = [];
       const learningMinutes = canonicalProgress ? Math.round((canonicalProgress.puzzleAttempts * 0.75) + (lessonCount * 3)) : 0;
+      const latestReadyReview = authenticated ? matchReviews.find((review) => review?.moves?.length && review?.summary) : null;
+      const trainingHub = getTrainingHubModel({ progression: canonicalProgress, profileRating: applicationAuthAccount?.profileData?.rating });
       const weeklySummaryEnabled = authenticated && readLearnerProfile().weeklySummary !== "off";
       const weeklyGoal = document.getElementById("homeWeeklyGoal");
       const weeklyGoalTarget = 120;
@@ -15653,13 +15778,11 @@
           ? [`Open Lesson ${nextLesson} and learn one tiny rule.`, "#paths", "Continue learning", "", ""]
           : ["Solve today's puzzle for XP and coins.", "#puzzles", "Start daily puzzle", "daily-puzzle", ""];
       const onboardingPlan = authenticated && !safeGameStats.played && !lessonCount ? getOnboardingPlan(readLearnerProfile()) : null;
-      const nextStep = onboardingPlan || defaultNextStep;
-      const recommendations = [
-        { label: `Continue Lesson ${nextLesson}`, href: "#paths" },
-        { label: completedToday ? "Continue Learning" : "Puzzle of the Day", href: "#puzzles", action: completedToday ? "" : "daily-puzzle" },
-        { label: needsTactics ? "Fork Practice" : focus.related, href: needsTactics ? "#puzzles" : focus.href, action: needsTactics || focus.href === "#puzzles" ? "puzzle-plan" : "", plan: focusPuzzlePlan },
-        { label: "Practice Mistakes", href: "#play" }
-      ];
+      const nextStep = trainingHub.status === "ready"
+        ? [trainingHub.recommendation.reason, trainingHub.recommendation.href, trainingHub.recommendation.action, trainingHub.recommendation.homeAction || "", trainingHub.recommendation.homePlan || ""]
+        : authenticated
+          ? ["Progression is loading.", "#login", "Loading training plan", "", ""]
+          : onboardingPlan || defaultNextStep;
 
       welcome.textContent = profileName ? `Welcome back, ${profileName}.` : lessonCount || safePuzzleXp ? "Welcome back." : "Welcome. Start small.";
       if (delta) {
@@ -15696,20 +15819,6 @@
       renderHomeTournaments();
       renderDailyGoals();
       window.refreshSiteNotifications?.();
-      document.getElementById("homeInsight").textContent = needsTactics
-        ? "You struggled with tactics recently. Try one quick pattern."
-        : masteredThemes.length
-          ? `Mastered: ${masteredThemes.slice(0, 2).join(", ")}. Next focus: ${focus.practice}.`
-          : `Single focus today: ${focus.practice}.`;
-      if (nextReason && nextAction) {
-        nextReason.textContent = nextStep[0];
-        nextAction.href = nextStep[1];
-        nextAction.textContent = nextStep[2];
-        if (nextStep[3]) nextAction.dataset.homeAction = nextStep[3];
-        else delete nextAction.dataset.homeAction;
-        if (nextStep[4]) nextAction.dataset.homePlan = nextStep[4];
-        else delete nextAction.dataset.homePlan;
-      }
       if (heroContinue) {
         heroContinue.href = nextStep[1];
         heroContinue.textContent = nextStep[2] === "Continue learning" ? "Continue Learning" : nextStep[2];
@@ -15722,7 +15831,6 @@
       const continueAction = document.getElementById("homeContinueAction");
       const continueTitle = document.getElementById("homeContinueTitle");
       const continueNote = document.getElementById("homeContinueNote");
-      const latestReadyReview = authenticated ? matchReviews.find((review) => review?.moves?.length && review?.summary) : null;
       if (continueAction && continueTitle && continueNote) {
         if (latestReadyReview) {
           continueAction.href = "#play";
@@ -15741,23 +15849,8 @@
         }
       }
 
-      renderPremiumHomeExperience({ focus, focusPuzzlePlan, nextStep, latestReadyReview });
+      renderPremiumHomeExperience({ focus, focusPuzzlePlan, nextStep, trainingHub });
       renderAchievementRoadmap();
-      const seenRecommendations = new Set();
-      recs?.replaceChildren(...recommendations.filter((item) => {
-        const key = `${item.label}|${item.href}`;
-        if (seenRecommendations.has(key)) return false;
-        seenRecommendations.add(key);
-        return true;
-      }).slice(0, 3).map((item) => {
-        const link = document.createElement("a");
-        link.className = "button secondary";
-        link.href = item.href;
-        link.textContent = item.label;
-        if (item.action) link.dataset.homeAction = item.action;
-        if (item.plan) link.dataset.homePlan = item.plan;
-        return link;
-      }));
     }
 
     function renderBeginnerProgress() {
@@ -30419,13 +30512,20 @@
       }
 
       hashLinks.forEach((link) => {
-        const href = link.getAttribute("href");
-        const isHomeLink = href === "#top";
-        const config = getConfigFromHash(href);
-        if (!config && !isHomeLink) return;
+        const initialHref = link.getAttribute("href");
+        const initialIsHomeLink = initialHref === "#top";
+        const initialConfig = getConfigFromHash(initialHref);
+        if (!initialConfig && !initialIsHomeLink) return;
 
         link.addEventListener("click", (event) => {
           if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          // Home actions are updated after startup from canonical progression.
+          // Resolve their current destination instead of retaining the route
+          // present when this listener was initially bound.
+          const href = link.getAttribute("href");
+          const isHomeLink = href === "#top";
+          const config = getConfigFromHash(href);
+          if (!config && !isHomeLink) return;
           event.preventDefault();
 
           if (window.history?.pushState) {
