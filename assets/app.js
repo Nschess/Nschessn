@@ -5099,6 +5099,12 @@
     let realPuzzleFlipped = false;
     let realPuzzleReplaying = false;
     let realPuzzleAnalysisEnabled = false;
+    // Authenticated Daily is a server-assigned runtime.  It deliberately
+    // never stores the assignment or solution in the local puzzle workspace.
+    let dailyServerRuntime = null;
+    let dailyRequestEpoch = 0;
+    let dailyViewEpoch = 0;
+    let dailyPendingSubmissionId = "";
     const realPuzzlePhases = Object.freeze(["Loading", "PlayerTurn", "Validate", "OpponentMove", "Success", "Failed", "Completed"]);
     const realPuzzleTransitions = Object.freeze({
       Loading: new Set(["PlayerTurn", "Failed", "Success", "Completed"]),
@@ -5123,6 +5129,182 @@
     let realPuzzleReplyTimer = 0;
     let realPuzzleReplyResolver = null;
     let realPuzzleCompletionTransitionId = -1;
+
+    function isAuthenticatedDailyPuzzle() {
+      return isApplicationAuthenticated() && realPuzzleMode === "Daily";
+    }
+
+    function invalidateDailyPuzzleOperation({ view = true, clearRuntime = false } = {}) {
+      dailyRequestEpoch += 1;
+      if (view) dailyViewEpoch += 1;
+      dailyPendingSubmissionId = "";
+      if (dailyServerRuntime) {
+        dailyServerRuntime = clearRuntime
+          ? null
+          : { ...dailyServerRuntime, status: "stale", pendingSubmissionId: "" };
+      }
+      return { requestEpoch: dailyRequestEpoch, viewEpoch: dailyViewEpoch };
+    }
+
+    function invalidateDailyPuzzleRuntime() {
+      invalidateDailyPuzzleOperation({ view: true, clearRuntime: true });
+    }
+
+    function normalizeDailyPuzzleResponse(response) {
+      const source = response && typeof response === "object" ? response : {};
+      return {
+        assignmentId: String(source.assignmentId || ""),
+        serverDate: String(source.serverDate || ""),
+        fen: String(source.fen || ""),
+        state: String(source.state || (source.completed ? "completed" : "in_progress")),
+        revision: Math.max(0, Number(source.revision) || 0),
+        completed: Boolean(source.completed || source.state === "completed"),
+        accepted: source.accepted === undefined ? null : Boolean(source.accepted),
+        reason: String(source.reason || ""),
+        attempts: Math.max(0, Number(source.attempts) || 0),
+        failedAttempts: Math.max(0, Number(source.failedAttempts) || 0),
+        difficulty: String(source.difficulty || "All"),
+        prompt: String(source.prompt || "Solve today's position."),
+        theme: String(source.theme || "Daily tactics"),
+        rewardXp: Math.max(0, Number(source.rewardXp) || 0),
+        progression: source.progression && typeof source.progression === "object" ? source.progression : null
+      };
+    }
+
+    async function hydrateAuthoritativeDailyPuzzle({ reason = "open" } = {}) {
+      const provider = getAuthProvider();
+      if (!isAuthenticatedDailyPuzzle() || !provider?.getDailyPuzzle) return null;
+      const accountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+      const { requestEpoch } = invalidateDailyPuzzleOperation({ view: false });
+      const viewEpoch = dailyViewEpoch;
+      setRealPuzzlePhase("Loading");
+      const feedback = document.getElementById("realPuzzleFeedback");
+      if (feedback) feedback.textContent = reason === "retry" ? "Refreshing today's verified position…" : "Loading today's verified position…";
+      try {
+        const response = normalizeDailyPuzzleResponse(await provider.getDailyPuzzle());
+        const currentAccountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+        if (!response.assignmentId || !response.fen
+          || requestEpoch !== dailyRequestEpoch
+          || viewEpoch !== dailyViewEpoch
+          || accountId !== currentAccountId
+          || !isAuthenticatedDailyPuzzle()) return null;
+        if (!CoachChess) throw new Error("Chess rules are temporarily unavailable.");
+        dailyServerRuntime = {
+          status: response.completed ? "completed" : "ready",
+          accountId,
+          assignmentId: response.assignmentId,
+          serverDate: response.serverDate,
+          fen: response.fen,
+          state: response.state,
+          revision: response.revision,
+          requestEpoch,
+          viewEpoch,
+          pendingSubmissionId: "",
+          attempts: response.attempts,
+          failedAttempts: response.failedAttempts,
+          completed: response.completed,
+          difficulty: response.difficulty,
+          prompt: response.prompt,
+          theme: response.theme,
+          rewardXp: response.rewardXp
+        };
+        realPuzzleEngine = null;
+        realPuzzleLine = [];
+        realPuzzleStep = 0;
+        realPuzzleGame = new CoachChess(response.fen);
+        realPuzzleSide = realPuzzleGame.turn();
+        realPuzzleSelected = "";
+        realPuzzleLegalMoves = [];
+        realPuzzleLastMove = null;
+        realPuzzleMoveSans = [];
+        setRealPuzzlePhase(response.completed ? "Completed" : "PlayerTurn");
+        renderRealPuzzle();
+        if (response.progression) {
+          playerProgressionEpoch += 1;
+          playerProgressionRefreshPromise = null;
+          playerProgressionRefreshAccountId = "";
+          playerProgressionRefreshEpoch = 0;
+          applyPlayerProgression(response.progression);
+          renderHomeDashboard();
+          renderBeginnerProgress();
+        }
+        else if (response.completed) void refreshPlayerProgression();
+        return dailyServerRuntime;
+      } catch (error) {
+        if (requestEpoch !== dailyRequestEpoch || viewEpoch !== dailyViewEpoch) return null;
+        dailyServerRuntime = dailyServerRuntime || { status: "unavailable", accountId, requestEpoch, viewEpoch };
+        setRealPuzzlePhase("Failed");
+        if (feedback) feedback.textContent = "Today's verified puzzle is unavailable. Try again.";
+        return null;
+      }
+    }
+
+    async function submitAuthoritativeDailyMove(uci) {
+      const runtime = dailyServerRuntime;
+      const provider = getAuthProvider();
+      if (!runtime?.assignmentId || !provider?.submitDailyPuzzleMove || runtime.status === "completed" || dailyPendingSubmissionId) return;
+      const accountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+      const requestEpoch = dailyRequestEpoch;
+      const viewEpoch = dailyViewEpoch;
+      const submissionId = `${runtime.assignmentId}:${runtime.revision}:${requestEpoch}`;
+      dailyPendingSubmissionId = submissionId;
+      runtime.pendingSubmissionId = submissionId;
+      setRealPuzzlePhase("Validate");
+      try {
+        const response = normalizeDailyPuzzleResponse(await provider.submitDailyPuzzleMove(runtime.assignmentId, String(uci || ""), runtime.revision));
+        const currentAccountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+        if (requestEpoch !== dailyRequestEpoch || viewEpoch !== dailyViewEpoch || accountId !== currentAccountId
+          || !isAuthenticatedDailyPuzzle() || response.assignmentId !== runtime.assignmentId) return;
+        if (dailyPendingSubmissionId !== submissionId) return;
+        dailyPendingSubmissionId = "";
+        runtime.pendingSubmissionId = "";
+        if (response.fen && CoachChess) {
+          runtime.fen = response.fen;
+          runtime.state = response.state;
+          runtime.revision = response.revision;
+          runtime.attempts = response.attempts;
+          runtime.failedAttempts = response.failedAttempts;
+          runtime.completed = response.completed;
+          runtime.status = response.completed ? "completed" : "ready";
+          realPuzzleGame = new CoachChess(response.fen);
+          realPuzzleSide = realPuzzleGame.turn();
+        }
+        realPuzzleSelected = "";
+        realPuzzleLegalMoves = [];
+        if (response.progression) {
+          playerProgressionEpoch += 1;
+          playerProgressionRefreshPromise = null;
+          playerProgressionRefreshAccountId = "";
+          playerProgressionRefreshEpoch = 0;
+          applyPlayerProgression(response.progression);
+          renderHomeDashboard();
+          renderBeginnerProgress();
+        }
+        if (response.completed) {
+          setRealPuzzlePhase("Completed");
+          document.getElementById("realPuzzleFeedback").textContent = "Daily Puzzle complete. Your progress is saved.";
+        } else if (response.accepted === false) {
+          setRealPuzzlePhase("PlayerTurn");
+          document.getElementById("realPuzzleFeedback").textContent = "Not the server-verified move. Try again from the confirmed position.";
+          flashPuzzleBoard("is-wrong", "realPuzzleBoard");
+        } else {
+          setRealPuzzlePhase("PlayerTurn");
+          document.getElementById("realPuzzleFeedback").textContent = "Good move. Continue from the confirmed position.";
+          flashPuzzleBoard("is-correct", "realPuzzleBoard");
+        }
+        renderRealPuzzle();
+      } catch (error) {
+        if (requestEpoch !== dailyRequestEpoch || viewEpoch !== dailyViewEpoch) return;
+        if (dailyPendingSubmissionId !== submissionId) return;
+        dailyPendingSubmissionId = "";
+        if (dailyServerRuntime?.pendingSubmissionId === submissionId) dailyServerRuntime.pendingSubmissionId = "";
+        if (String(error?.code || "") === "40001" || /changed on another device|revision/i.test(String(error?.message || ""))) {
+          await hydrateAuthoritativeDailyPuzzle({ reason: "retry" });
+          return;
+        }
+        await hydrateAuthoritativeDailyPuzzle({ reason: "retry" });
+      }
+    }
     let streak = puzzleStateMatchesBank ? Math.max(0, Number(savedPuzzleState.streak) || 0) : 0;
     let puzzleXp = Math.max(0, Number(savedPuzzleState.xp) || 0);
     let puzzleCoins = Math.max(0, Number(savedPuzzleState.coins) || 0);
@@ -8040,8 +8222,17 @@
 
     function openRealPuzzleExperience(plan = "All") {
       const daily = String(plan).toLowerCase() === "daily";
+      if (!daily && isAuthenticatedDailyPuzzle()) invalidateDailyPuzzleOperation({ view: true });
       realPuzzleMode = daily ? "Daily" : "Trainer";
       realPuzzleDifficulty = daily ? "All" : getRealPuzzleDifficultyForPlan(plan);
+      if (daily && isApplicationAuthenticated()) {
+        invalidateDailyPuzzleOperation({ view: true });
+        realPuzzleIndex = 0;
+        document.querySelector('[data-site-tab="puzzles"]')?.click();
+        void hydrateAuthoritativeDailyPuzzle();
+        window.setTimeout(() => document.getElementById("realPuzzles")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+        return;
+      }
       const indexes = getRealPuzzleIndexes();
       realPuzzleIndex = daily
         ? getRealDailyIndex(indexes)
@@ -27736,6 +27927,7 @@
 
     function getRealPuzzleDisplayPiece(square) {
       if (realPuzzleGame) return realPuzzleGame.get(square) || null;
+      if (isAuthenticatedDailyPuzzle() && dailyServerRuntime?.fen) return getFenPieceAtSquare(dailyServerRuntime.fen, square);
       return getFenPieceAtSquare(realPuzzleBank[realPuzzleIndex]?.fen, square);
     }
 
@@ -28324,7 +28516,7 @@
       }
       ["realPuzzleHintButton", "realPuzzleReplay"].forEach((id) => {
         const button = document.getElementById(id);
-        if (button) button.disabled = !acceptingMove;
+        if (button) button.disabled = !acceptingMove || isAuthenticatedDailyPuzzle();
       });
     }
 
@@ -28355,6 +28547,18 @@
       realPuzzleMoveSans = [];
       realPuzzleReplaying = false;
       stopRealPuzzleTimer();
+      if (isAuthenticatedDailyPuzzle() && dailyServerRuntime?.fen && CoachChess) {
+        try {
+          realPuzzleEngine = null;
+          realPuzzleLine = [];
+          realPuzzleGame = new CoachChess(dailyServerRuntime.fen);
+          realPuzzleSide = realPuzzleGame.turn();
+          setRealPuzzlePhase(dailyServerRuntime.completed ? "Completed" : "PlayerTurn");
+          return;
+        } catch {
+          realPuzzleGame = null;
+        }
+      }
       try {
         realPuzzleEngine = loadRealPuzzleEngine(puzzle);
         realPuzzleGame = realPuzzleEngine.game;
@@ -28446,17 +28650,27 @@
     }
 
     const realPuzzleManager = Object.freeze({
-      restart() { renderRealPuzzle(); },
-      next(delta = 1) { stepRealPuzzle(delta); },
+      restart() {
+        if (isAuthenticatedDailyPuzzle()) {
+          dailyViewEpoch += 1;
+          void hydrateAuthoritativeDailyPuzzle({ reason: "retry" });
+          return;
+        }
+        renderRealPuzzle();
+      },
+      next(delta = 1) { if (!isAuthenticatedDailyPuzzle()) stepRealPuzzle(delta); },
       random() {
+        if (isAuthenticatedDailyPuzzle()) return;
         realPuzzleIndex = chooseRandomRealPuzzle();
         renderRealPuzzle();
       },
       nextUnsolved() {
+        if (isAuthenticatedDailyPuzzle()) return;
         realPuzzleIndex = chooseNextUnsolvedRealPuzzle();
         renderRealPuzzle();
       },
       advance() {
+        if (isAuthenticatedDailyPuzzle()) return;
         realPuzzleIndex = realPuzzleMode === "Streak" ? chooseNextUnsolvedRealPuzzle() : chooseRandomRealPuzzle();
         renderRealPuzzle();
       },
@@ -28518,6 +28732,10 @@
         priority: "support",
         onChange: syncRealPuzzleAnalysisControls
       });
+      // The shared pointer engine reports its pressed square to onSelect.
+      // Preserve the pointer-up target here so the real-puzzle click path
+      // remains equivalent to drag/drop: source click, then destination click.
+      let pointerSelectTarget = "";
       boardInteractionEngine.attach(board, {
         squareSelector: ".real-puzzle-square",
         ...analysisHandlers,
@@ -28538,14 +28756,21 @@
         onDrop(from, to) {
           board.querySelector(`[data-square="${from}"]`)?.classList.remove("dragging");
           if (!to) return false;
+          pointerSelectTarget = "";
           realPuzzleSelected = from;
           return handleRealPuzzleSquare(to) !== false;
         },
         onCancel(from) {
+          pointerSelectTarget = "";
           if (from) board.querySelector(`[data-square="${from}"]`)?.classList.remove("dragging");
         },
+        onHighlight(detail) {
+          if (detail?.type === "select") pointerSelectTarget = String(detail.to || detail.from || "");
+        },
         onSelect(square) {
-          handleRealPuzzleSquare(square);
+          const target = pointerSelectTarget || square;
+          pointerSelectTarget = "";
+          handleRealPuzzleSquare(target);
         }
       });
       syncRealPuzzleAnalysisControls();
@@ -28651,6 +28876,43 @@
       clearRealPuzzleAnalysisArrows();
       window.clearTimeout(realPuzzleAutoNextTimer);
       realPuzzleAutoNextTimer = 0;
+      if (isAuthenticatedDailyPuzzle()) {
+        if (!dailyServerRuntime?.fen) {
+          const feedback = document.getElementById("realPuzzleFeedback");
+          if (feedback) feedback.textContent = dailyServerRuntime?.status === "unavailable" ? "Today's verified puzzle is unavailable. Retry to reconnect." : "Loading today's verified position…";
+          renderRealPuzzleBoard();
+          return;
+        }
+        const runtime = dailyServerRuntime;
+        document.querySelectorAll("[data-real-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.realMode === "Daily")));
+        ["realPuzzleSelect", "realPuzzlePrev", "realPuzzleNext", "realPuzzleRandom", "realPuzzleNextUnsolved"].forEach((id) => {
+          const control = document.getElementById(id);
+          if (control) control.disabled = true;
+        });
+        document.getElementById("realPuzzleDifficulty").textContent = `${runtime.difficulty} · server assigned`;
+        document.getElementById("realPuzzleSide").textContent = `${realPuzzleSide === "w" ? "White" : "Black"} to move`;
+        document.getElementById("realPuzzleTheme").textContent = runtime.theme;
+        document.getElementById("realPuzzleCounter").textContent = `Daily · ${runtime.serverDate || "today"}`;
+        document.getElementById("realPuzzleSolved").textContent = runtime.completed ? "Complete" : `${runtime.attempts || 0} attempts`;
+        document.getElementById("realPuzzleCoins").textContent = "—";
+        document.getElementById("realPuzzleBest").textContent = "—";
+        document.getElementById("realPuzzleAccuracy").textContent = "Server verified";
+        document.getElementById("realPuzzleStreak").textContent = String(playerProgressionState.data?.streak || 0);
+        document.getElementById("realPuzzleRating").textContent = "—";
+        document.getElementById("realPuzzleRecommend").textContent = "One verified move at a time.";
+        document.getElementById("realPuzzleTitle").textContent = "Today's verified puzzle";
+        document.getElementById("realPuzzlePrompt").textContent = runtime.prompt;
+        document.getElementById("realPuzzleHint").textContent = "Hints and solution replay are unavailable for the verified Daily Puzzle.";
+        document.getElementById("realPuzzleFeedback").textContent = runtime.completed ? "Daily Puzzle complete. Your progress is saved." : "Your turn. The server will verify each move.";
+        document.getElementById("realPuzzleMoves").textContent = "";
+        document.getElementById("realPuzzles")?.setAttribute("data-loading", "false");
+        renderRealPuzzleBoard();
+        return;
+      }
+      ["realPuzzleSelect", "realPuzzlePrev", "realPuzzleNext", "realPuzzleRandom", "realPuzzleNextUnsolved"].forEach((id) => {
+        const control = document.getElementById(id);
+        if (control) control.disabled = false;
+      });
       if (!CoachChess && realPuzzleBank[realPuzzleIndex]?.fen) {
         const feedback = document.getElementById("realPuzzleFeedback");
         if (feedback) feedback.textContent = "Position loaded. Puzzle rules are reconnecting; the board will unlock automatically.";
@@ -28829,6 +29091,10 @@
 
     async function finishRealPuzzleMove(move) {
       if (!realPuzzleGame || realPuzzlePhase !== "PlayerTurn") return;
+      if (isAuthenticatedDailyPuzzle()) {
+        await submitAuthoritativeDailyMove(moveToUci(move).toLowerCase());
+        return;
+      }
       const transitionId = realPuzzleTransitionId;
       setRealPuzzlePhase("Validate");
       const playedUci = moveToUci(move).toLowerCase();
@@ -28913,8 +29179,8 @@
       if (realPuzzleSelected && square !== realPuzzleSelected) {
         const legalMoves = realPuzzleGame.moves({ square: realPuzzleSelected, verbose: true }).filter((move) => move.to === square);
         if (legalMoves.length) {
-          const expected = String(realPuzzleEngine?.line?.[realPuzzleEngine?.step] || "").trim().toLowerCase();
-          const selectedMove = legalMoves.find((candidate) => moveToUci(candidate).toLowerCase() === expected)
+          const expected = isAuthenticatedDailyPuzzle() ? "" : String(realPuzzleEngine?.line?.[realPuzzleEngine?.step] || "").trim().toLowerCase();
+          const selectedMove = (expected && legalMoves.find((candidate) => moveToUci(candidate).toLowerCase() === expected))
             || legalMoves.find((move) => move.promotion === "q")
             || legalMoves[0];
           if (selectedMove) {
@@ -28960,6 +29226,7 @@
     }
 
     function showRealPuzzleHint() {
+      if (isAuthenticatedDailyPuzzle()) return;
       const puzzle = realPuzzleBank[realPuzzleIndex];
       realPuzzleHintStep = Math.min(realPuzzleHintStep + 1, puzzle.hints.length);
       document.getElementById("realPuzzleHint").textContent = puzzle.hints[realPuzzleHintStep - 1] || puzzle.note;
@@ -28968,6 +29235,7 @@
     }
 
     async function replayRealPuzzleSolution() {
+      if (isAuthenticatedDailyPuzzle()) return;
       if (!realPuzzleGame || realPuzzleReplaying || realPuzzlePhase !== "PlayerTurn") return;
       resetRealPuzzleGame();
       const transitionId = realPuzzleTransitionId;
@@ -29052,7 +29320,14 @@
       refreshPuzzleCollectionStatus();
       document.querySelectorAll("[data-real-mode]").forEach((button) => {
         button.addEventListener("click", () => {
-          realPuzzleMode = button.dataset.realMode || "Trainer";
+          const nextMode = button.dataset.realMode || "Trainer";
+          if (nextMode !== "Daily" && isAuthenticatedDailyPuzzle()) invalidateDailyPuzzleOperation({ view: true });
+          realPuzzleMode = nextMode;
+          if (realPuzzleMode === "Daily" && isApplicationAuthenticated()) {
+            invalidateDailyPuzzleOperation({ view: true });
+            void hydrateAuthoritativeDailyPuzzle();
+            return;
+          }
           realPuzzleIndex = realPuzzleMode === "Daily" ? getRealDailyIndex(getRealPuzzleIndexes()) : getRealPuzzleIndexes()[0] || 0;
           renderRealPuzzle();
         });
@@ -29065,6 +29340,7 @@
         });
       });
       document.getElementById("realPuzzleSelect")?.addEventListener("change", (event) => {
+        if (isAuthenticatedDailyPuzzle()) return;
         realPuzzleIndex = Number(event.target.value) || 0;
         renderRealPuzzle();
       });
@@ -29976,6 +30252,7 @@
       });
 
       function showHome(shouldScroll = false) {
+        if (isAuthenticatedDailyPuzzle()) invalidateDailyPuzzleOperation({ view: true });
         releaseActivePlayScrollAnchor();
         boardInteractionEngine.cancelAll({ type: "routechange" });
         cancelCoachPremove();
@@ -30021,6 +30298,14 @@
           return;
         }
         if (config.panel !== "play") releaseActivePlayScrollAnchor();
+        if (isAuthenticatedDailyPuzzle()) {
+          if (config.panel !== "puzzles") {
+            invalidateDailyPuzzleOperation({ view: true });
+          } else if (!dailyServerRuntime?.fen || ["unavailable", "stale"].includes(dailyServerRuntime?.status)) {
+            dailyViewEpoch += 1;
+            void hydrateAuthoritativeDailyPuzzle({ reason: "route" });
+          }
+        }
         boardInteractionEngine.cancelAll({ type: "routechange" });
         cancelCoachPremove();
         clearPromotionPicker({ cancel: false });
@@ -31163,6 +31448,12 @@
           p_payload: payload && typeof payload === "object" ? payload : {}
         }),
         getPlayerProgression: () => callFriendRpc("get_player_progression"),
+        getDailyPuzzle: () => callFriendRpc("get_daily_puzzle"),
+        submitDailyPuzzleMove: (assignmentId, uci, revision) => callFriendRpc("submit_daily_puzzle_move", {
+          p_assignment_id: String(assignmentId || ""),
+          p_move_uci: String(uci || "").trim().toLowerCase(),
+          p_expected_revision: Math.max(0, Number(revision) || 0)
+        }),
         settlePlayerProgression: (eventKey, eventType, activityId, correct, xpAward) => callFriendRpc("settle_player_progression", {
           p_event_key: String(eventKey || ""),
           p_event_type: String(eventType || ""),
@@ -32127,6 +32418,7 @@
     }
 
     function resetApplicationAccountState(previousAccountId = "", { status = "signed_out", render = true } = {}) {
+      invalidateDailyPuzzleRuntime();
       applicationAuthAccount = null;
       applicationAuthState = status === "error" ? "error" : status === "loading" ? "loading" : "guest";
       setStoreAuthState(status === "loading" ? "unknown" : status);
@@ -32226,10 +32518,14 @@
       applicationAuthAccount = account;
       setStoreAuthState("authenticated", account.authUserId || account.publicId || "");
       activateSupabaseProfile(account);
+      void refreshPlayerProgression();
+      if (realPuzzleMode === "Daily") {
+        dailyViewEpoch += 1;
+        void hydrateAuthoritativeDailyPuzzle({ reason: "account" });
+      }
       void refreshServerStoreState().catch(() => {});
       void refreshStoreGiftInbox();
       startFriendPresence();
-      void refreshPlayerProgression();
       startFriendNetworkSync();
       void refreshSocialActivity();
       ensureSocialActivityRealtime();
