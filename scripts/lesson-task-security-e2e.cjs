@@ -14,15 +14,16 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 const { assertApprovedE2EProject } = require("./e2e-config.cjs");
 const { EnvironmentBlockedError, loadPublicEnvironment, requiredConfiguration } = require("./test-environment.cjs");
-const { fixturePilots } = require("./lesson-task-fixtures.cjs");
+const { fixturePilots, fixtureChoices } = require("./lesson-task-fixtures.cjs");
 
 const execute = process.argv.includes("--execute");
 const required = process.argv.includes("--required");
 let failures = 0;
 
 const pilots = fixturePilots(path.resolve(__dirname, ".."));
+const choices = fixtureChoices(path.resolve(__dirname, ".."));
 
-const verifiedLessonIds = Object.keys(pilots);
+const verifiedLessonIds = [...Object.keys(pilots), ...Object.keys(choices)];
 
 function report(kind, name, detail = "") {
   console.log(`${kind.padEnd(5)} ${name}${detail ? ` — ${detail}` : ""}`);
@@ -226,6 +227,13 @@ async function submitMove(target, anonKey, token, assignmentId, move, revision) 
   });
 }
 
+async function submitChoice(target, anonKey, token, assignmentId, choice, revision) {
+  return requestJson(`${target.url}/rest/v1/rpc/submit_lesson_task_choice`, anonKey, {
+    token,
+    body: { p_assignment_id: assignmentId, p_choice: choice, p_expected_revision: revision }
+  });
+}
+
 async function assertPrivateRelationNotExposedViaApi(target, anonKey, token, relation, primaryKey) {
   const base = `${target.url}/rest/v1/${relation}`;
   const privateProfile = { "Accept-Profile": "private", "Content-Profile": "private" };
@@ -306,6 +314,39 @@ async function completeSequentialPilot(target, anonKey, actor, lessonId, assignm
     && assignmentProjection(rehydrated.data).assignmentId === current.assignmentId
     && JSON.stringify(progressionProjection(replayAfter.data)) === JSON.stringify(replayBefore),
   `${lessonId} replay and rehydration remain idempotent`, rewardObservationDetail(observation));
+}
+
+async function completeSequentialChoice(target, anonKey, actor, lessonId, assignment) {
+  const before = await getProgression(target, anonKey, actor.token);
+  if (!before.ok) { fail(`${lessonId} canonical snapshot before choice completion`, `HTTP ${before.status}`); return; }
+  const fixture = choices[lessonId];
+  let current = assignmentProjection(assignment);
+  const wrong = await submitChoice(target, anonKey, actor.token, current.assignmentId, fixture.wrongChoice, current.revision);
+  const wrongProjection = assignmentProjection(wrong.data);
+  assertCondition(wrong.ok && wrong.data?.accepted === false && wrong.data?.reason === "incorrect"
+    && wrongProjection.revision === current.revision + 1
+    && wrongProjection.attempts === current.attempts + 1
+    && wrongProjection.wrongAttempts === current.wrongAttempts + 1
+    && assignmentInvariant(wrongProjection), `${lessonId} wrong choice preserves the assignment invariants`);
+  current = wrongProjection;
+  const finalResult = await submitChoice(target, anonKey, actor.token, current.assignmentId, fixture.correctChoice, current.revision);
+  const after = await getProgression(target, anonKey, actor.token);
+  const finalTask = await getTask(target, anonKey, actor.token, lessonId);
+  const beforeProjection = progressionProjection(before.data);
+  const afterProjection = progressionProjection(after.data);
+  const finalProjection = assignmentProjection(finalTask.data);
+  const observation = rewardObservation({ lessonId, beforeProjection, afterProjection, finalProjection, finalResult });
+  assertCondition(finalResult.ok && finalProjection.completed && finalProjection.rewarded && assignmentInvariant(finalProjection),
+    `${lessonId} final choice is completed and rewarded`, rewardObservationDetail(observation));
+  assertCondition(after.ok && afterProjection.xp === beforeProjection.xp + 50
+    && afterProjection.weeklyXp === beforeProjection.weeklyXp + 50
+    && afterProjection.completedLessons.includes(lessonId), `${lessonId} choice completion awards exactly one canonical 50 XP reward`, rewardObservationDetail(observation));
+  const replay = await submitChoice(target, anonKey, actor.token, current.assignmentId, fixture.correctChoice, current.revision + 1);
+  const replayAfter = await getProgression(target, anonKey, actor.token);
+  const rehydrated = await getTask(target, anonKey, actor.token, lessonId);
+  assertCondition(replay.ok && replay.data?.idempotent === true && rehydrated.ok
+    && JSON.stringify(progressionProjection(replayAfter.data)) === JSON.stringify(afterProjection),
+  `${lessonId} choice replay and rehydration remain idempotent`, rewardObservationDetail(rewardObservation({ lessonId, beforeProjection, afterProjection, finalProjection, finalResult, replay, replayAfter })));
 }
 
 async function completeMateConcurrently(target, anonKey, actor, assignment) {
@@ -419,6 +460,8 @@ async function main() {
     return;
   }
   pass("anonymous submit_lesson_task_move is rejected", `HTTP ${anonymousSubmit.status}`);
+  const anonymousChoice = await submitChoice(target, anonKey, "", null, 1, 0);
+  assertCondition(isDeniedRpcResponse(anonymousChoice), "anonymous submit_lesson_task_choice is rejected", `HTTP ${anonymousChoice.status}`);
 
   const primary = { label: "A", token: await passwordLogin(target.url, anonKey, configuration.primaryEmail, configuration.primaryPassword) };
   const authenticatedGet = await getTask(target, anonKey, primary.token, "setup");
@@ -435,6 +478,13 @@ async function main() {
     return;
   }
   pass("authenticated submit_lesson_task_move surface exists", `HTTP ${authenticatedSubmit.status}`);
+  const authenticatedChoice = await submitChoice(target, anonKey, primary.token, null, 1, 0);
+  if (rpcMissing(authenticatedChoice, "submit_lesson_task_choice")) {
+    fail("authenticated submit_lesson_task_choice surface exists", `HTTP ${authenticatedChoice.status}; no choice mutation was attempted`);
+    process.exitCode = 1;
+    return;
+  }
+  pass("authenticated submit_lesson_task_choice surface exists", `HTTP ${authenticatedChoice.status}`);
   const secondary = { label: "B", token: await passwordLogin(target.url, anonKey, configuration.secondaryEmail, configuration.secondaryPassword) };
 
   // The private schema barrier is exercised as the authenticated browser role.
@@ -450,7 +500,7 @@ async function main() {
   await verifyGenericVerifiedRejections(target, anonKey, primary);
 
   const assignments = { A: {}, B: {} };
-  for (const lessonId of Object.keys(pilots)) {
+  for (const lessonId of verifiedLessonIds) {
     for (const actor of [primary, secondary]) {
       const first = await getTask(target, anonKey, actor.token, lessonId);
       const second = await getTask(target, anonKey, actor.token, lessonId);
@@ -475,7 +525,7 @@ async function main() {
     if (assignments.A[lessonId].state === "active") return primary;
     return null;
   };
-  const actors = Object.fromEntries(Object.keys(pilots).map((lessonId) => [lessonId, activeActorFor(lessonId)]));
+  const actors = Object.fromEntries(verifiedLessonIds.map((lessonId) => [lessonId, activeActorFor(lessonId)]));
   for (const [lessonId, actor] of Object.entries(actors)) {
     if (!actor) fail(`${lessonId} active disposable assignment`, "both approved accounts already hold legacy-completed assignments; harness refuses destructive reset");
   }
@@ -528,11 +578,12 @@ async function main() {
   await completeMateConcurrently(target, anonKey, actors.mate, assignments[actors.mate.label].mate);
   for (const lessonId of verifiedLessonIds.filter((lessonId) => !["setup", "castle", "mate"].includes(lessonId))) {
     const actor = actors[lessonId];
-    await completeSequentialPilot(target, anonKey, actor, lessonId, assignments[actor.label][lessonId]);
+    if (choices[lessonId]) await completeSequentialChoice(target, anonKey, actor, lessonId, assignments[actor.label][lessonId]);
+    else await completeSequentialPilot(target, anonKey, actor, lessonId, assignments[actor.label][lessonId]);
   }
   await verifyGenericLegacyPath(target, anonKey, primary);
 
-  for (const lessonId of Object.keys(pilots)) {
+  for (const lessonId of verifiedLessonIds) {
     for (const actor of [primary, secondary]) {
       const rehydrated = await getTask(target, anonKey, actor.token, lessonId);
       if (rehydrated.ok) {

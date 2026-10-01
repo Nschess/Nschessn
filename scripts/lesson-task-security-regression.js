@@ -8,9 +8,10 @@ const progression = fs.readFileSync(path.join(root, "supabase", "migrations", "2
 const slice1 = fs.readFileSync(path.join(root, "supabase", "migrations", "20260921_daily_puzzle_trust_boundary.sql"), "utf8");
 const dailyVerifier = fs.readFileSync(path.join(root, "supabase", "migrations", "20260922_daily_puzzle_server_verifier.sql"), "utf8");
 const expansion = fs.readFileSync(path.join(root, "supabase", "migrations", "20261001_interactive_lesson_wave_expansion.sql"), "utf8");
+const choiceMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20261002_interactive_lesson_choice_verifier.sql"), "utf8");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const liveHarness = fs.readFileSync(path.join(root, "scripts", "lesson-task-security-e2e.cjs"), "utf8");
-const { loadVerifiedLessonFixtures } = require(path.join(root, "scripts", "lesson-task-fixtures.cjs"));
+const { loadVerifiedLessonFixtures, loadChoiceLessonFixtures } = require(path.join(root, "scripts", "lesson-task-fixtures.cjs"));
 const { progressionProjection } = require(path.join(root, "scripts", "lesson-task-security-e2e.cjs"));
 
 const checks = [];
@@ -45,6 +46,21 @@ check("Phase B promotes every engine-validated remaining fixture", () => {
   assert.match(expansion, /Phase B lesson task wave is incomplete/);
   for (const id of phaseBIds) assert.match(expansion, new RegExp(`'${id}',1,'move_sequence'`));
   assert.match(liveHarness, /const pilots = fixturePilots/);
+});
+
+check("Phase C promotes every remaining lesson through the restricted choice verifier", () => {
+  const choiceIds = [...loadChoiceLessonFixtures(root).keys()];
+  assert.equal(choiceIds.length, 21);
+  assert.match(choiceMigration, /create or replace function public\.submit_lesson_task_choice\(/);
+  assert.match(choiceMigration, /revoke all on function public\.submit_lesson_task_choice\(uuid, integer, bigint\) from public, anon, authenticated;/);
+  assert.match(choiceMigration, /grant execute on function public\.submit_lesson_task_choice\(uuid, integer, bigint\) to authenticated;/);
+  assert.match(choiceMigration, /verification_mode <> 'practice_only'/);
+  for (const id of choiceIds) {
+    assert.match(choiceMigration, new RegExp(`'${id}',1,'server_verified_choice'`));
+    assert.match(app, new RegExp(`"${id}"`));
+  }
+  assert.match(liveHarness, /const verifiedLessonIds = \[\.\.\.Object\.keys\(pilots\), \.\.\.Object\.keys\(choices\)\]/);
+  assert.match(liveHarness, /submitChoice/);
 });
 
 check("pilot catalog is private, RLS-protected, and inaccessible to browser roles", () => {

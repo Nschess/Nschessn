@@ -15,7 +15,8 @@ const hardeningMigration = fs.readFileSync(path.join(root, "supabase", "migratio
 const waveMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260929_interactive_lesson_wave_opening.sql"), "utf8");
 const reciprocalGuardMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260930_lesson_task_capability_enable_guard.sql"), "utf8");
 const expansionMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20261001_interactive_lesson_wave_expansion.sql"), "utf8");
-const { loadVerifiedLessonFixtures, } = require("./lesson-task-fixtures.cjs");
+const choiceMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20261002_interactive_lesson_choice_verifier.sql"), "utf8");
+const { loadVerifiedLessonFixtures, loadChoiceLessonFixtures } = require("./lesson-task-fixtures.cjs");
 const { validateCatalog } = require("./lesson-task-fixture-data.cjs");
 
 function supportedIdsFromClient() {
@@ -136,6 +137,17 @@ for (const id of expansionIds) {
 }
 assert.match(expansionMigration, /Phase B lesson task wave is incomplete/);
 assert.match(expansionMigration, /Phase B verified capability count is incomplete/);
+const choiceFixtures = loadChoiceLessonFixtures(root);
+assert.equal(choiceFixtures.size, 21, "Phase C must define exactly the 21 remaining choice fixtures");
+for (const id of choiceFixtures.keys()) {
+  assert.match(choiceMigration, new RegExp(`'${id}',1,'server_verified_choice'`), `${id} must have a choice task fixture`);
+  assert.match(choiceMigration, new RegExp(`'${id}'`), `${id} must be promoted by Phase C`);
+}
+assert.match(choiceMigration, /create or replace function public\.submit_lesson_task_choice\(/);
+assert.match(choiceMigration, /p_choice <> catalog\.correct_choice/);
+assert.match(choiceMigration, /verification_mode <> 'practice_only'/);
+assert.match(choiceMigration, /task_mode = 'server_verified_choice'/);
+const choiceIds = new Set(choiceFixtures.keys());
 
 const pilotBlock = app.slice(app.indexOf("const authenticatedLessonPilotIds"), app.indexOf("let streak =", app.indexOf("const authenticatedLessonPilotIds")));
 for (const pilotId of [
@@ -150,6 +162,7 @@ for (const pilotId of [
   "beginner-quest-knight-before-queen"
 ]) assert.match(pilotBlock, new RegExp(`"${pilotId}"`), `${pilotId} must use the shared authenticated task adapter`);
 for (const pilotId of expansionIds) assert.match(pilotBlock, new RegExp(`"${pilotId}"`), `${pilotId} must use the shared authenticated task adapter`);
+for (const pilotId of choiceIds) assert.match(pilotBlock, new RegExp(`"${pilotId}"`), `${pilotId} must use the shared authenticated choice adapter`);
 const genericCompletion = app.slice(app.indexOf("function completeTutorialQuiz"), app.indexOf("function renderTutorialQuiz"));
 assert.match(genericCompletion, /if \(isAuthenticatedLessonPilot\(lesson\?\.id\)\)/);
 assert.match(genericCompletion, /settlePlayerProgression\(`lesson:\$\{lesson\.id\}:completed`/);
@@ -175,12 +188,11 @@ assert.match(foundationMigration, /prior_completion[\s\S]*case when prior_comple
   assert.equal(game.turn(), "b", "pawn fixture must hand the turn to Black");
   assert.equal(game.isCheck(), false, "pawn fixture must not leave an illegal check state");
   console.log("PASS 68 lesson IDs and exact capability registry agreement");
-  console.log("PASS accepted pilots plus 35 Phase B fixtures are server_verified_move; 21 unsuitable definitions remain practice_only");
+  console.log("PASS accepted pilots plus 35 Phase B fixtures are server_verified_move; 21 Phase C fixtures are server_verified_choice");
   console.log("PASS browser roles cannot modify capability registry");
   console.log("PASS pawn fixture e2-e4 is legal and server-owned solution data is not returned");
-  console.log("PASS pawn remains outside generic settlement while legacy 64 remain compatible");
-  console.log("PASS generic settlement rejects all server_verified_move lessons before ledger/profile mutation");
-  console.log("PASS generic settlement remains available for practice_only legacy lessons");
+  console.log("PASS all 68 verified lessons remain outside generic settlement while practice_only compatibility is preserved");
+  console.log("PASS generic settlement rejects every non-practice verified lesson before ledger/profile mutation");
   console.log("PASS server-verified capability task versions are protected by a composite task-catalog foreign key");
   console.log("PASS verified capabilities cannot be left enabled while their task is disabled, deleted, or incompatible");
   console.log("PASS Phase B contains 35 engine-validated shared task fixtures and exact capability promotion");

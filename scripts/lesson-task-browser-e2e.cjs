@@ -13,7 +13,7 @@ const { chromium } = require("playwright");
 const { assertApprovedE2EProject } = require("./e2e-config.cjs");
 const { loadPublicEnvironment, requiredConfiguration } = require("./test-environment.cjs");
 const { startE2EServer } = require("./e2e-local-server.cjs");
-const { fixturePilots } = require("./lesson-task-fixtures.cjs");
+const { fixturePilots, fixtureChoices } = require("./lesson-task-fixtures.cjs");
 
 const execute = process.argv.includes("--execute");
 const required = process.argv.includes("--required");
@@ -36,9 +36,10 @@ const pilots = Object.fromEntries(Object.entries(fixturePilots(path.resolve(__di
   ...pilot,
   moves: pilot.moves.map((uci) => [uci.slice(0, 2), uci.slice(2, 4)])
 }]));
+const choices = fixtureChoices(path.resolve(__dirname, ".."));
 // Live browser coverage stays representative; the run-scoped RPC harness
 // exercises every promoted fixture directly without requiring a long UI tour.
-const browserLessonIds = ["setup", "rook", "beginner-quest-big-center", "beginner-quest-final-beginner-flow"];
+const browserLessonIds = ["setup", "bishop", "rook", "beginner-quest-big-center", "beginner-quest-final-beginner-flow"];
 
 function projection(task) {
   const value = task || {};
@@ -85,14 +86,14 @@ async function signOut(page, label) {
 async function captureRpcTraffic(page) {
   const traffic = [];
   page.on("request", (request) => {
-    const match = request.url().match(/\/rest\/v1\/rpc\/(get_lesson_task|submit_lesson_task_move)$/);
+    const match = request.url().match(/\/rest\/v1\/rpc\/(get_lesson_task|submit_lesson_task_move|submit_lesson_task_choice)$/);
     if (!match) return;
     let body = {};
     try { body = request.postDataJSON() || {}; } catch {}
     traffic.push({ kind: "request", rpc: match[1], body });
   });
   page.on("response", async (response) => {
-    const match = response.url().match(/\/rest\/v1\/rpc\/(get_lesson_task|submit_lesson_task_move)$/);
+    const match = response.url().match(/\/rest\/v1\/rpc\/(get_lesson_task|submit_lesson_task_move|submit_lesson_task_choice)$/);
     if (!match) return;
     let body = null;
     try { body = await response.json(); } catch {}
@@ -115,7 +116,7 @@ async function waitForTaskBody(traffic, lessonId, timeoutMs = 20000) {
 }
 
 async function openLesson(page, traffic, lessonId) {
-  const pilot = pilots[lessonId];
+  const pilot = pilots[lessonId] || choices[lessonId];
   await page.goto(`${page.url().split("#")[0]}#tutorial`, { waitUntil: "domcontentloaded" });
   await page.locator("#tutorialLessonList button").first().waitFor({ state: "visible", timeout: 20000 });
   const button = page.locator("#tutorialLessonList button", { hasText: pilot.title }).first();
@@ -142,10 +143,25 @@ async function clickMove(page, from, to) {
   await page.waitForTimeout(900);
 }
 
+async function clickChoice(page, choiceIndex) {
+  await page.locator("#tutorialQuiz button").nth(Math.max(0, Number(choiceIndex) - 1)).click();
+  await page.waitForTimeout(900);
+}
+
 async function waitForSubmitResponse(traffic, previousCount, timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const responses = traffic.filter((entry) => entry.kind === "response" && entry.rpc === "submit_lesson_task_move");
+    if (responses.length > previousCount) return responses.at(-1)?.body || null;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return null;
+}
+
+async function waitForChoiceResponse(traffic, previousCount, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const responses = traffic.filter((entry) => entry.kind === "response" && entry.rpc === "submit_lesson_task_choice");
     if (responses.length > previousCount) return responses.at(-1)?.body || null;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -223,18 +239,58 @@ async function run() {
       const getRequests = traffic.filter((entry) => entry.kind === "request" && entry.rpc === "get_lesson_task");
       assertCondition(getRequests.length >= 1 && getRequests.every((entry) => Object.keys(entry.body).length === 1 && "p_lesson_id" in entry.body), `${lessonId} hydration payload is restricted`);
       const visibleTitle = await page.locator("#tutorialLessonTitle").textContent();
-      assertCondition(visibleTitle?.includes(pilots[lessonId].title), `${lessonId} intended lesson is rendered`);
+      assertCondition(visibleTitle?.includes((pilots[lessonId] || choices[lessonId]).title), `${lessonId} intended lesson is rendered`);
 
       if (task.completed) {
         const reward = await page.locator("#tutorialReward").textContent();
         const coach = await page.locator("#tutorialCoach").textContent();
         assertCondition(reward?.includes("Already complete") && coach?.includes("already completed"), `${lessonId} already-completed presentation`, `${reward} | ${coach}`);
-        const beforeSubmitCount = traffic.filter((entry) => entry.kind === "request" && entry.rpc === "submit_lesson_task_move").length;
+        const replayRpc = taskResponse.taskMode === "server_verified_choice" ? "submit_lesson_task_choice" : "submit_lesson_task_move";
+        const beforeSubmitCount = traffic.filter((entry) => entry.kind === "request" && entry.rpc === replayRpc).length;
         await page.locator("#tutorialBoard button[data-square]").first().click().catch(() => {});
         await page.waitForTimeout(300);
-        const afterSubmitCount = traffic.filter((entry) => entry.kind === "request" && entry.rpc === "submit_lesson_task_move").length;
+        const afterSubmitCount = traffic.filter((entry) => entry.kind === "request" && entry.rpc === replayRpc).length;
         assertCondition(afterSubmitCount === beforeSubmitCount, `${lessonId} completed replay does not submit a move`);
       } else {
+        if (taskResponse.taskMode === "server_verified_choice") {
+          const choiceFixture = choices[lessonId];
+          assertCondition(choiceFixture && Array.isArray(taskResponse.choices)
+            && taskResponse.choices.length === choiceFixture.choices.length,
+          `${lessonId} choice task exposes only sanitized options`);
+          const before = task;
+          const wrongResponseCount = traffic.filter((entry) => entry.kind === "response" && entry.rpc === "submit_lesson_task_choice").length;
+          await clickChoice(page, choiceFixture.wrongChoice);
+          const wrongRequest = [...traffic].reverse().find((entry) => entry.kind === "request" && entry.rpc === "submit_lesson_task_choice");
+          const wrongResponse = await waitForChoiceResponse(traffic, wrongResponseCount);
+          assertCondition(wrongRequest && Object.keys(wrongRequest.body).length === 3
+            && Object.keys(wrongRequest.body).every((key) => ["p_assignment_id", "p_choice", "p_expected_revision"].includes(key)),
+          `${lessonId} choice submission payload is restricted`);
+          if (wrongResponse) {
+            const after = projection(wrongResponse);
+            assertCondition(after.attempts === before.attempts + 1 && after.wrongAttempts === before.wrongAttempts + 1
+              && after.revision === before.revision + 1 && !after.completed,
+            `${lessonId} wrong choice updates authoritative counters`, `${after.attempts}/${after.wrongAttempts}/r${after.revision}`);
+          } else notTestable(`${lessonId} wrong choice response`, "browser did not expose a choice response");
+          const correctResponseCount = traffic.filter((entry) => entry.kind === "response" && entry.rpc === "submit_lesson_task_choice").length;
+          await clickChoice(page, choiceFixture.correctChoice);
+          const correctResponse = await waitForChoiceResponse(traffic, correctResponseCount);
+          const correctRequest = [...traffic].reverse().find((entry) => entry.kind === "request" && entry.rpc === "submit_lesson_task_choice");
+          assertCondition(correctRequest && Object.keys(correctRequest.body).length === 3
+            && Object.keys(correctRequest.body).every((key) => ["p_assignment_id", "p_choice", "p_expected_revision"].includes(key)),
+          `${lessonId} correct choice payload is restricted`);
+          if (correctResponse) {
+            const completed = projection(correctResponse);
+            assertCondition(completed.completed && completed.rewarded && correctResponse.progression,
+              `${lessonId} choice completion adopts canonical reward/progression`);
+            traffic.length = 0;
+            const rehydrated = await openLesson(page, traffic, lessonId);
+            assertCondition(projection(rehydrated).completed && projection(rehydrated).rewarded,
+              `${lessonId} choice reload is idempotent`);
+            assertCondition((await page.locator("#tutorialReward").textContent())?.includes("Already complete"),
+              `${lessonId} choice reload uses saved-reward presentation`);
+          } else notTestable(`${lessonId} choice completion`, "server response was unavailable after the correct choice");
+          continue;
+        }
         notTestable(`${lessonId} new completion`, "active assignment available, but completion is deferred to avoid guessing a server task state after a prior wrong-move probe");
         const fromTo = pilots[lessonId].wrong;
         const before = task;

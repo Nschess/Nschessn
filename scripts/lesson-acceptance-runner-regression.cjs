@@ -67,7 +67,7 @@ function testRepositoryOwnedSqlExecutor() {
     assert(sqlExecutor.assertReviewedBytes(verified, Buffer.from(verified.sql, "utf8")) === verified.sha256, `executor rejected unchanged bytes for ${entry.name}`);
     expectBlocked(() => sqlExecutor.assertReviewedBytes(verified, Buffer.from(`${verified.sql}\n`, "utf8")), `altered migration bytes for ${entry.name}`);
   }
-  assert(sqlExecutor.finalSpec.checks.length === 10, "final SQL contract checks are incomplete");
+  assert(sqlExecutor.finalSpec.checks.length === 11, "final SQL contract checks are incomplete");
   assert(sqlExecutor.finalSpec.checks.includes("lesson-task ledger exact-once contract"), "final SQL contract does not claim private lesson ledger verification");
   assert(/lesson-task:%/.test(sqlExecutor.finalSpec.sql) && /xp_awarded <> 50/.test(sqlExecutor.finalSpec.sql) && /having count\(\*\) > 1/.test(sqlExecutor.finalSpec.sql), "final SQL contract does not verify lesson-task ledger exact-once invariants");
   assert(!/assignment\.state\s*=\s*'completed'[\s\S]{0,180}not exists/i.test(sqlExecutor.finalSpec.sql), "global final verifier incorrectly requires an ephemeral event for every legacy completed assignment");
@@ -75,6 +75,7 @@ function testRepositoryOwnedSqlExecutor() {
   for (const assertionId of ["final.private-settlement.browser-denied", "final.private-relations.rls-enabled", "final.generic-settlement.blocked", "final.assignment.invariants"]) {
     assert(sqlExecutor.finalSpec.assertions.some((assertion) => assertion.assertionId === assertionId), `final SQL contract lacks stable assertion ID ${assertionId}`);
   }
+  assert(sqlExecutor.finalSpec.assertions.some((assertion) => assertion.assertionId === "final.choice-tasks.server-verified"), "final SQL contract lacks the choice-task verification assertion");
   const runLedger = sqlExecutor.runLedgerSpec(["00000000-0000-0000-0000-000000000001"]);
   assert(runLedger.checks.length === 4 && runLedger.sql.includes("lesson-task:") && runLedger.sql.includes("xp_awarded") && runLedger.sql.includes("state <> 'completed'") && runLedger.sql.includes("rewarded_at is null"), "run-scoped private ledger verifier is incomplete");
   const cliPath = sqlExecutor.findSupabaseCli();

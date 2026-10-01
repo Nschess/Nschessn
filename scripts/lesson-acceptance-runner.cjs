@@ -62,6 +62,11 @@ const migrationChain = [
     name: "20261001_interactive_lesson_wave_expansion.sql",
     sha256: "56ded9215ccd79a75b7afec294ca50403b09d4e9714606a0140f4f6d0ea4aa79",
     expectations: ["thirty-five engine-validated task fixtures", "verified capability promotion", "fixed 50 XP", "Phase B count guard"]
+  },
+  {
+    name: "20261002_interactive_lesson_choice_verifier.sql",
+    sha256: "0e8982a0c3848897b2ad1972e34e7a94d654ef30c493d85f946103aabcbb5734",
+    expectations: ["twenty-one server-verified choice fixtures", "choice answer privacy", "choice verifier RPC", "all sixty-eight verified capabilities", "generic settlement blocks every verified mode", "choice capability/task guard"]
   }
 ];
 
@@ -69,11 +74,12 @@ const finalExpectations = [
   "anon denied task RPC",
   "authenticated task RPC allowed",
   "private capability/task/assignment relations denied to browser roles",
-  "all forty-seven verified lessons sanitized and server-completable",
+  "all sixty-eight verified lessons sanitized and server-completable",
   "adversarial malformed/illegal/wrong/stale/foreign/unsupported requests rejected",
   "concurrent first hydration and final submission are exact-once",
   "referential-integrity attacks cannot leave invalid state",
-  "practice_only and historical completion remain compatible"
+  "practice_only and historical completion remain compatible",
+  "choice-task completion uses the restricted choice RPC"
 ];
 
 const finalSqlExpectations = [
@@ -82,7 +88,7 @@ const finalSqlExpectations = [
   "private capability/task/assignment relations denied to browser roles",
   "private verified settlement helper denied to browser roles",
   "private capability/task/assignment relations have RLS enabled",
-  "all forty-seven verified lessons sanitized and server-completable",
+  "all sixty-eight verified lessons sanitized and server-completable",
   "referential-integrity contract",
   "generic settlement rejects server-verified lesson completion",
   "assignment completion/reward and attempt invariants",
@@ -94,6 +100,7 @@ const localChecks = [
   ["lesson-acceptance-dry-run", "scripts/lesson-acceptance-dry-run.cjs"],
   ["lesson-fixture-validator", "scripts/lesson-fixture-validator.js"],
   ["lesson-task-capability-regression", "scripts/lesson-task-capability-regression.js"],
+  ["lesson-task-choice-regression", "scripts/lesson-task-choice-regression.js"],
   ["lesson-task-security-regression", "scripts/lesson-task-security-regression.js"],
   ["lesson-task-verifier-regression", "scripts/lesson-task-verifier-regression.js"],
   ["lesson-task-client-regression", "scripts/lesson-task-client-regression.js"],
@@ -117,6 +124,7 @@ const syntaxChecks = [
   "scripts/lesson-task-fresh-fixture-browser-e2e.cjs",
   "scripts/lesson-task-fixture-data.cjs",
   "scripts/lesson-task-fixtures.cjs",
+  "scripts/lesson-task-choice-regression.js",
   "scripts/lesson-acceptance-sql.cjs",
   "scripts/lesson-acceptance-dry-run.cjs",
   "scripts/lesson-acceptance-runner.cjs"
@@ -339,7 +347,7 @@ function assertMigrationSequence(entries = migrationChain) {
   const actual = entries.map((entry) => typeof entry === "string" ? entry : entry.name);
   const expected = migrationChain.map((entry) => entry.name);
   if (JSON.stringify(actual) !== JSON.stringify(expected)) fail(`Migration order must be exactly ${expected.join(" -> ")}`);
-  if (actual.some((name) => !/^202609(?:26|27|28|29|30)_|^20261001_/.test(name))) fail("Only the reviewed Interactive Lesson capability chain may be executed.");
+  if (actual.some((name) => !/^202609(?:26|27|28|29|30)_|^2026100[12]_/.test(name))) fail("Only the reviewed Interactive Lesson capability chain may be executed.");
   if (!actual.includes("20260930_lesson_task_capability_enable_guard.sql")) fail("20260930 is mandatory; earlier capability migrations cannot be accepted without the reciprocal guard.");
   return true;
 }
@@ -642,7 +650,7 @@ async function remoteAcceptance(state) {
     error.securityDiagnostics = security.diagnostics;
     throw error;
   }
-  addPhase(state, "security.live", "PASS", "all forty-seven verified lessons and adversarial RPC checks completed");
+  addPhase(state, "security.live", "PASS", "all sixty-eight verified lessons and adversarial RPC checks completed");
   const privateLedgerEvidence = security.diagnostics?.safeTail?.some((line) => /^PASS\s+private run-scoped ledger exact-once proof\b/i.test(line));
   if (!privateLedgerEvidence) {
     addPhase(state, "security.private-ledger", "BLOCKED", "security child completed without an observable run-scoped private ledger proof");

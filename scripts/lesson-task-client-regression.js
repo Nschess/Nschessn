@@ -11,7 +11,7 @@ const assert = require("assert");
 
 const root = path.resolve(__dirname, "..");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
-const { loadVerifiedLessonFixtures } = require("./lesson-task-fixtures.cjs");
+const { loadVerifiedLessonFixtures, loadChoiceLessonFixtures } = require("./lesson-task-fixtures.cjs");
 
 function section(startNeedle, endNeedle) {
   const start = app.indexOf(startNeedle);
@@ -25,6 +25,7 @@ const provider = section('getPlayerProgression: () => callFriendRpc("get_player_
 assert(provider.includes('callFriendRpc("get_lesson_task"'), "lesson hydration must use get_lesson_task");
 assert(provider.includes('p_lesson_id: String(lessonId || "").trim()'), "hydration must send only the lesson identity");
 assert(provider.includes('callFriendRpc("submit_lesson_task_move"'), "lesson moves must use submit_lesson_task_move");
+assert(provider.includes('callFriendRpc("submit_lesson_task_choice"'), "choice lessons must use submit_lesson_task_choice");
 assert(provider.includes('p_assignment_id: String(assignmentId || "")'), "submission must send assignment_id");
 assert(provider.includes('p_move_uci: String(moveUci || "").trim().toLowerCase()'), "submission must send move_uci");
 assert(provider.includes('p_expected_revision: Math.max(0, Number(revision) || 0)'), "submission must send expected_revision");
@@ -34,13 +35,14 @@ assert(!provider.includes("p_xp"), "client must not submit XP");
 assert(!provider.includes("p_reward"), "client must not submit reward data");
 assert(!provider.includes("p_event"), "client must not submit an event key");
 assert(!provider.includes("p_solution"), "client must not submit the private solution");
+assert(provider.includes('p_choice: Math.max(1, Math.min(6, Number(choice) || 0))'), "choice submission must send only a bounded choice");
 
 const pilot = section('const authenticatedLessonPilotIds', 'let streak =');
-for (const pilotId of loadVerifiedLessonFixtures(root).keys()) {
+for (const pilotId of [...loadVerifiedLessonFixtures(root).keys(), ...loadChoiceLessonFixtures(root).keys()]) {
   assert(pilot.includes(`"${pilotId}"`), `authenticated verifier set must include ${pilotId}`);
 }
 const responseNormalizer = section('function normalizeLessonTaskResponse', 'function invalidateLessonTaskRuntime');
-for (const field of ["fen", "revision", "attempts", "wrongAttempts", "state", "completed", "progression"]) {
+for (const field of ["fen", "revision", "attempts", "wrongAttempts", "state", "completed", "progression", "choices"]) {
   assert(responseNormalizer.includes(`${field}:`), `server response must normalize ${field}`);
 }
 const hydrate = section('async function hydrateAuthenticatedLessonTask', 'function lessonMoveUci');
@@ -74,7 +76,21 @@ assert(!submit.includes('settlePlayerProgression('), "pilot submission must neve
 assert(!submit.includes('correct:'), "pilot submission must not manufacture correctness");
 assert(!submit.includes('xpAward'), "pilot submission must not manufacture rewards");
 
+const choiceSubmit = section('async function submitAuthenticatedLessonTaskChoice', 'let streak =');
+assert(choiceSubmit.includes('provider.submitLessonTaskChoice(runtime.assignmentId, choice, runtime.revision)'), "choice submission must use assignment/revision ownership");
+assert(choiceSubmit.includes('lessonTaskPendingSubmissionId'), "choice submissions must share duplicate-pending protection");
+assert(choiceSubmit.includes('requestEpoch !== lessonTaskRequestEpoch'), "stale choice responses must be rejected");
+assert(choiceSubmit.includes('viewEpoch !== lessonTaskViewEpoch'), "route-stale choice responses must be rejected");
+assert(choiceSubmit.includes('accountId !== currentAccountId'), "account-stale choice responses must be rejected");
+assert(choiceSubmit.includes('applyPlayerProgression(response.progression)'), "choice completion must adopt canonical progression");
+assert(choiceSubmit.includes('hydrateAuthenticatedLessonTask(runtime.lessonId, { reason: "retry" })'), "choice failures must rehydrate authoritatively");
+assert(choiceSubmit.includes('completionPresentation: response.completed ? "earned" : "pending"'), "choice completion must distinguish newly earned reward");
+assert(!choiceSubmit.includes('settlePlayerProgression('), "choice submission must never use generic lesson settlement");
+assert(!choiceSubmit.includes('correct:'), "choice submission must not manufacture correctness");
+assert(!choiceSubmit.includes('xpAward'), "choice submission must not manufacture rewards");
+
 const render = section('function renderBeginnerTutorial', 'function setupBeginnerTutorial');
+const quizRender = section('function renderTutorialQuiz', 'function renderTutorialAchievements');
 assert(render.includes('Loading the server-verified lesson position'), "authenticated pilots must not paint a local canonical board before hydration");
 assert(render.includes('void hydrateAuthenticatedLessonTask(lesson.id)'), "pilot view must trigger authoritative hydration");
 assert(render.includes('if (pilotRuntime) resetBoard = false'), "hydrated pilot state must not be reset by legacy rendering");
@@ -83,6 +99,8 @@ assert(render.includes('if (!pilotRuntime) saveBeginnerTutorialState()'), "pilot
 assert(render.includes('Already complete · reward saved'), "legacy-completed pilots must not look newly rewarded");
 assert(render.includes('Reward earned: +50 XP'), "newly completed pilots must show the canonical +50 XP outcome");
 assert(render.includes('Reward: +${lesson.reward.xp} XP, +${lesson.reward.coins} coins'), "non-pilot lesson presentation must remain compatible");
+assert(quizRender.includes('runtime.taskMode === "server_verified_choice"'), "choice pilots must render server-supplied choices");
+assert(quizRender.includes('submitAuthenticatedLessonTaskChoice(index + 1)'), "choice clicks must use the authenticated choice adapter");
 
 const moveHandler = section('function handleTutorialSquare', 'function completeTutorialQuiz');
 assert(moveHandler.includes('submitAuthenticatedLessonTaskMove(lessonMoveUci(attemptedLegalMove))'), "legal pilot moves must be submitted to the server");

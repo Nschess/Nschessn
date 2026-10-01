@@ -62,4 +62,30 @@ function fixturePilots(root) {
   }]));
 }
 
-module.exports = { migrationNames, loadVerifiedLessonFixtures, fixturePilots };
+function loadChoiceLessonFixtures(root) {
+  const file = path.join(root, "supabase", "migrations", "20261002_interactive_lesson_choice_verifier.sql");
+  if (!fs.existsSync(file)) return new Map();
+  const source = fs.readFileSync(file, "utf8");
+  const rows = new Map();
+  const rowPattern = /\('([^']+)',\s*1,\s*'server_verified_choice',\s*'([^']+)',\s*array\['choice'\],\s*'w',\s*50,\s*'((?:''|[^'])*)',\s*'((?:''|[^'])*)',\s*'((?:''|[^'])*)',\s*array\[([^\]]+)\],\s*(\d+),\s*true\)/g;
+  for (const match of source.matchAll(rowPattern)) {
+    const choices = [...match[6].matchAll(/'((?:''|[^'])*)'/g)].map((value) => sqlString(value[1]));
+    const correctChoice = Number(match[7]);
+    rows.set(match[1], {
+      id: match[1],
+      title: sqlString(match[3]),
+      prompt: sqlString(match[4]),
+      theme: sqlString(match[5]),
+      choices,
+      correctChoice,
+      wrongChoice: choices.findIndex((_, index) => index + 1 !== correctChoice) + 1
+    });
+  }
+  return rows;
+}
+
+function fixtureChoices(root) {
+  return Object.fromEntries(loadChoiceLessonFixtures(root));
+}
+
+module.exports = { migrationNames, loadVerifiedLessonFixtures, fixturePilots, loadChoiceLessonFixtures, fixtureChoices };

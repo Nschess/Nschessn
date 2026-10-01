@@ -173,7 +173,8 @@ function testVerifierShape() {
     "20260928_lesson_capability_task_fk.sql": ["lesson_verification_capabilities_task_version_fk", "lesson_verification_capability_task_guard", "validate_lesson_verification_capability"],
     "20260929_interactive_lesson_wave_opening.sql": ["beginner-quest-center-spark", "beginner-quest-knight-before-queen", "server_verified_move"],
     "20260930_lesson_task_capability_enable_guard.sql": ["lesson_task_catalog_capability_guard", "validate_lesson_task_catalog_capability", "server_verified_move"],
-    "20261001_interactive_lesson_wave_expansion.sql": ["35", "Guided practice", "Phase B lesson task wave is incomplete", "Phase B verified capability count is incomplete"]
+    "20261001_interactive_lesson_wave_expansion.sql": ["35", "Guided practice", "Phase B lesson task wave is incomplete", "Phase B verified capability count is incomplete"],
+    "20261002_interactive_lesson_choice_verifier.sql": ["server_verified_choice", "submit_lesson_task_choice", "choice_options", "correct_choice"]
   };
   for (const entry of runner.migrationChain) {
     const source = fs.readFileSync(path.join(root, "supabase", "migrations", entry.name), "utf8");
@@ -191,7 +192,7 @@ function testVerifierShape() {
     assert.equal(/(?:create\s+(?:or\s+replace\s+)?(?:table|function|trigger)|insert\s+into|update\s+private\.)/i.test(source), true, `${entry.name} has no database object definition or data transition`);
   }
   assert(sql.querySpec(runner.migrationChain[0]).sql.includes("get_lesson_task"), "20260926 verifier does not inspect the task RPC surface");
-  assert.equal(sql.finalSpec.checks.length, 10);
+  assert.equal(sql.finalSpec.checks.length, 11);
   assert(sql.finalSpec.sql.includes("lesson_verification_capabilities"));
   assert(sql.finalSpec.sql.includes("lesson_task_catalog"));
   assert(sql.finalSpec.sql.includes("lesson_task_catalog_capability_guard"));

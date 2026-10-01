@@ -8,7 +8,9 @@ const migration = fs.readFileSync(path.join(root, "supabase", "migrations", "202
 const phaseAMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260926_interactive_lesson_capabilities_pawn.sql"), "utf8");
 const waveMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260929_interactive_lesson_wave_opening.sql"), "utf8");
 const expansionMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20261001_interactive_lesson_wave_expansion.sql"), "utf8");
+const choiceMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20261002_interactive_lesson_choice_verifier.sql"), "utf8");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const { loadChoiceLessonFixtures } = require("./lesson-task-fixtures.cjs");
 
 function taskRows(source) {
   const start = source.indexOf("insert into private.lesson_task_catalog");
@@ -102,9 +104,23 @@ assert.deepEqual(pawnTasks.map((task) => task.lessonId), ["pawn"]);
 assert.equal(pawnTasks.length, 1);
 const waveTasks = taskRows(waveMigration);
 assert.equal(waveTasks.length, 8, "next opening wave must contain eight task fixtures");
-const expansionTasks = taskRows(expansionMigration);
-assert.equal(expansionTasks.length, 35, "Phase B wave must contain 35 task fixtures");
-tasks.push(...pawnTasks, ...waveTasks, ...expansionTasks);
+  const expansionTasks = taskRows(expansionMigration);
+  assert.equal(expansionTasks.length, 35, "Phase B wave must contain 35 task fixtures");
+  tasks.push(...pawnTasks, ...waveTasks, ...expansionTasks);
+  const choiceTasks = loadChoiceLessonFixtures(root);
+  assert.equal(choiceTasks.size, 21, "Phase C must contain 21 choice fixtures");
+  assert.match(choiceMigration, /lesson_task_catalog_choice_contract_check/);
+  assert.match(choiceMigration, /choice_options text\[\]/);
+  assert.match(choiceMigration, /correct_choice integer/);
+  assert.match(choiceMigration, /p_choice <> catalog\.correct_choice/);
+  assert.match(choiceMigration, /state = 'completed'/);
+  assert.match(choiceMigration, /private\.settle_verified_lesson_task/);
+  assert.match(choiceMigration, /verification_mode <> 'practice_only'/);
+  for (const fixture of choiceTasks.values()) {
+    assert(fixture.choices.length >= 2 && fixture.choices.length <= 6, `${fixture.id} has bounded choice options`);
+    assert(fixture.correctChoice >= 1 && fixture.correctChoice <= fixture.choices.length, `${fixture.id} has a valid correct choice`);
+    assert.match(choiceMigration, new RegExp(`'${fixture.id}',1,'server_verified_choice'`));
+  }
 
   const expectedLegacyObjectives = {
     setup: { fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR", moves: ["e2e4", "g1f3", "f1c4"] },
@@ -227,6 +243,7 @@ tasks.push(...pawnTasks, ...waveTasks, ...expansionTasks);
   console.log("PASS the legacy post-mate follow-up is explicitly recognized as unreachable and is not promoted");
   console.log("PASS modeled malformed, illegal, wrong, stale, foreign, completed, and exact-once transitions match the verifier contract");
   console.log("PASS opening and Phase B SQL fixtures are legal, engine-replayable, and server-verifier compatible");
+  console.log("PASS all 21 Phase C choice fixtures expose bounded options while the correct answer remains server-only");
 }
 
 main().catch((error) => {

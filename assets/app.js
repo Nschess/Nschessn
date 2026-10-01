@@ -5349,7 +5349,16 @@
       "beginner-quest-promotion-choice",
       "beginner-quest-capture-attacker",
       "beginner-quest-create-luft",
-      "beginner-quest-final-beginner-flow"
+      "beginner-quest-final-beginner-flow",
+      "bishop", "king", "check", "fork", "pin", "skewer",
+      "beginner-quest-bishop-trail", "beginner-quest-bishop-switchback",
+      "beginner-quest-knight-hop", "beginner-quest-knight-outpost",
+      "beginner-quest-save-bishop", "beginner-quest-knight-retreat",
+      "beginner-quest-skewer-mini", "beginner-quest-remove-defender",
+      "beginner-quest-queen-rook-team", "beginner-quest-knight-route",
+      "beginner-quest-pressure-pin", "beginner-quest-king-activity",
+      "beginner-quest-opposition-intro", "beginner-quest-save-the-king",
+      "beginner-quest-block-line"
     ]);
     let lessonTaskRuntime = null;
     let lessonTaskHydrationPromise = null;
@@ -5381,6 +5390,9 @@
         accepted: source.accepted === undefined ? null : Boolean(source.accepted),
         idempotent: Boolean(source.idempotent),
         reason: String(source.reason || ""),
+        choices: Array.isArray(source.choices)
+          ? source.choices.map((value) => String(value || "")).filter(Boolean).slice(0, 6)
+          : [],
         progression: source.progression && typeof source.progression === "object" ? source.progression : null
       };
     }
@@ -5540,6 +5552,65 @@
         setTutorialCoach(/revision|changed on another device|40001/i.test(String(error?.message || error?.code || ""))
           ? "This lesson changed elsewhere. Refreshing the verified position…"
           : "The server did not confirm that move. Refreshing the verified position…");
+        await hydrateAuthenticatedLessonTask(runtime.lessonId, { reason: "retry" });
+      }
+    }
+
+    async function submitAuthenticatedLessonTaskChoice(choice) {
+      const runtime = lessonTaskRuntime;
+      const provider = getAuthProvider();
+      if (!runtime?.assignmentId || runtime.taskMode !== "server_verified_choice"
+        || runtime.status === "completed" || !provider?.submitLessonTaskChoice || lessonTaskPendingSubmissionId) return;
+      const accountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+      const requestEpoch = lessonTaskRequestEpoch;
+      const viewEpoch = lessonTaskViewEpoch;
+      const submissionId = `${runtime.assignmentId}:${runtime.revision}:choice:${requestEpoch}`;
+      lessonTaskPendingSubmissionId = submissionId;
+      lessonTaskRuntime = { ...runtime, pendingSubmissionId: submissionId };
+      setTutorialCoach("Checking your answer on the server…");
+      try {
+        const response = normalizeLessonTaskResponse(await provider.submitLessonTaskChoice(runtime.assignmentId, choice, runtime.revision));
+        const currentAccountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+        if (requestEpoch !== lessonTaskRequestEpoch || viewEpoch !== lessonTaskViewEpoch
+          || accountId !== currentAccountId || !isAuthenticatedLessonPilot(runtime.lessonId)
+          || lessonTaskPendingSubmissionId !== submissionId) return;
+        lessonTaskPendingSubmissionId = "";
+        if (!response.assignmentId || response.assignmentId !== runtime.assignmentId || !response.fen) {
+          await hydrateAuthenticatedLessonTask(runtime.lessonId, { reason: "invalid-response" });
+          return;
+        }
+        lessonTaskRuntime = {
+          ...response,
+          status: response.completed ? "completed" : "ready",
+          accountId,
+          lessonId: runtime.lessonId,
+          requestEpoch,
+          viewEpoch,
+          pendingSubmissionId: "",
+          completionPresentation: response.completed ? "earned" : "pending"
+        };
+        if (response.progression) {
+          playerProgressionEpoch += 1;
+          playerProgressionRefreshPromise = null;
+          playerProgressionRefreshAccountId = "";
+          playerProgressionRefreshEpoch = 0;
+          applyPlayerProgression(response.progression);
+          renderHomeDashboard();
+          renderBeginnerProgress();
+        }
+        renderBeginnerTutorial(false);
+        setTutorialCoach(response.completed
+          ? "Lesson verified and complete. +50 XP was awarded canonically."
+          : response.accepted === false
+            ? "That answer does not match the verified lesson idea. Try again from the confirmed choices."
+            : "Good answer. Continue from the confirmed lesson choices.", response.completed);
+      } catch (error) {
+        if (requestEpoch !== lessonTaskRequestEpoch || viewEpoch !== lessonTaskViewEpoch || lessonTaskPendingSubmissionId !== submissionId) return;
+        lessonTaskPendingSubmissionId = "";
+        if (lessonTaskRuntime?.pendingSubmissionId === submissionId) lessonTaskRuntime = { ...lessonTaskRuntime, pendingSubmissionId: "" };
+        setTutorialCoach(/revision|changed on another device|40001/i.test(String(error?.message || error?.code || ""))
+          ? "This lesson changed elsewhere. Refreshing the verified choices…"
+          : "The server did not confirm that answer. Refreshing the verified choices…");
         await hydrateAuthenticatedLessonTask(runtime.lessonId, { reason: "retry" });
       }
     }
@@ -7095,8 +7166,8 @@
       if (speak) speakTutorial(message);
     }
 
-    function completeTutorialMove(lesson, move = getActiveTutorialMove(lesson)) {
-      if (isAuthenticatedLessonPilot(lesson?.id)) {
+    function completeTutorialMove(lesson, move = getActiveTutorialMove(lesson), { allowAuthenticatedPractice = false } = {}) {
+      if (isAuthenticatedLessonPilot(lesson?.id) && !allowAuthenticatedPractice) {
         setTutorialCoach("This pilot lesson uses server-verified moves.");
         return;
       }
@@ -7130,6 +7201,46 @@
       renderTutorialQuiz(lesson);
     }
 
+    function handleChoicePracticeSquare(name, lesson, move) {
+      if (!move) return;
+      const clickedPiece = getTutorialPiece(name);
+      if (!selectedTutorialSquare) {
+        if (clickedPiece && clickedPiece.color !== tutorialGame.turn()) {
+          setTutorialCoach(`${getTutorialStatusLine()} You can only move ${getTutorialTurnName()} pieces right now.`);
+          playAudioCue("illegal");
+          return;
+        }
+        if (name === move.from && clickedPiece) {
+          selectedTutorialSquare = name;
+          setTutorialCoach(`Practice step ${tutorialMoveStep + 1}: try ${move.correct}.`);
+        } else {
+          setTutorialCoach(`Practice starts with the highlighted piece on ${move.from}.`);
+          playAudioCue("hint");
+        }
+        renderTutorialBoard();
+        return;
+      }
+      if (name === selectedTutorialSquare) {
+        selectedTutorialSquare = "";
+        renderTutorialBoard();
+        return;
+      }
+      const selectedLegalMoves = tutorialGame.moves({ square: selectedTutorialSquare, verbose: true });
+      const attemptedLegalMove = selectedLegalMoves.find((legal) => legal.to === name);
+      if (!attemptedLegalMove) {
+        setTutorialCoach("That move is not legal in the practice position.");
+        playAudioCue("illegal");
+        renderTutorialBoard();
+        return;
+      }
+      if (name === move.correct) {
+        completeTutorialMove(lesson, move, { allowAuthenticatedPractice: true });
+        return;
+      }
+      setTutorialCoach(`That move is legal, but this practice step is ${move.correct}.`);
+      playAudioCue("illegal");
+    }
+
     function handleTutorialSquare(name) {
       const lesson = getTutorialLesson();
       const move = getActiveTutorialMove(lesson);
@@ -7145,6 +7256,10 @@
           return;
         }
         if (runtime.completed || lessonTaskPendingSubmissionId) return;
+        if (runtime.taskMode === "server_verified_choice") {
+          handleChoicePracticeSquare(name, lesson, move);
+          return;
+        }
         const clickedPiece = getTutorialPiece(name);
         if (!selectedTutorialSquare) {
           if (clickedPiece && clickedPiece.color !== tutorialGame.turn()) {
@@ -7270,6 +7385,23 @@
         && lessonTaskRuntime?.lessonId === lesson.id;
       if (pilotRuntime) {
         const runtime = lessonTaskRuntime;
+        if (runtime.taskMode === "server_verified_choice" && !runtime.completed) {
+          const choices = runtime.choices.length ? runtime.choices : lesson.quiz.slice(1);
+          quiz.replaceChildren(
+            createBookText("strong", "game-unlock", "Server-verified concept check"),
+            createBookText("span", "", runtime.prompt || lesson.quiz[0]),
+            ...choices.map((choice, index) => {
+              const button = document.createElement("button");
+              button.type = "button";
+              button.className = "button secondary";
+              button.textContent = choice;
+              button.disabled = Boolean(runtime.pendingSubmissionId);
+              button.addEventListener("click", () => { void submitAuthenticatedLessonTaskChoice(index + 1); });
+              return button;
+            })
+          );
+          return;
+        }
         quiz.replaceChildren(
           createBookText("strong", "game-unlock", runtime.completed ? "Verified lesson complete" : "Server-verified task"),
           createBookText("span", "", runtime.completed
@@ -31947,6 +32079,11 @@
         submitLessonTaskMove: (assignmentId, moveUci, revision) => callFriendRpc("submit_lesson_task_move", {
           p_assignment_id: String(assignmentId || ""),
           p_move_uci: String(moveUci || "").trim().toLowerCase(),
+          p_expected_revision: Math.max(0, Number(revision) || 0)
+        }),
+        submitLessonTaskChoice: (assignmentId, choice, revision) => callFriendRpc("submit_lesson_task_choice", {
+          p_assignment_id: String(assignmentId || ""),
+          p_choice: Math.max(1, Math.min(6, Number(choice) || 0)),
           p_expected_revision: Math.max(0, Number(revision) || 0)
         }),
         getDailyPuzzle: () => callFriendRpc("get_daily_puzzle"),
