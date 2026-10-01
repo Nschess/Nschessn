@@ -15,6 +15,7 @@ node_modules/
 test-results/
 playwright-report/
 e2e-artifacts/
+artifacts/
 debug.log
 e2e-account-setup.sql
 # Android local SDK state, build outputs, and signing material. Never commit upload keys.

@@ -9,7 +9,11 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
-const { parseEnvFile, assertApprovedE2EProject } = require("./e2e-config.cjs");
+const { parseEnvFile, assertApprovedE2EProject, describeNetworkError } = require("./e2e-config.cjs");
+const {
+  isLegacyPrimaryFixtureEmail,
+  isLegacySecondaryFixtureEmail
+} = require("./e2e-fixture-authority.cjs");
 
 const root = path.resolve(__dirname, "..");
 const envFile = process.env.E2E_ENV_FILE || path.join(root, ".env.e2e");
@@ -60,11 +64,11 @@ function safeEmailLocal(email) {
 }
 
 function isGeneratedE2eEmail(email) {
-  return /^nschess-e2e-b-[a-f0-9]{8,32}@proton\.me$/i.test(String(email || ""));
+  return isLegacySecondaryFixtureEmail(email);
 }
 
 function isGeneratedPrimaryE2eEmail(email) {
-  return /^nschess-e2e-[a-f0-9]{8}@proton\.me$/i.test(String(email || ""));
+  return isLegacyPrimaryFixtureEmail(email);
 }
 
 function resolveAdminCredential() {
@@ -82,16 +86,24 @@ function isModernSecretKey(key) {
 async function requestJson(url, key, options = {}) {
   const { serverCredential = false, ...fetchOptions } = options;
   const modernSecret = Boolean(serverCredential && isModernSecretKey(key));
-  const response = await fetch(url, {
-    ...fetchOptions,
-    headers: {
-      apikey: key,
-      ...(modernSecret ? {} : { Authorization: `Bearer ${key}` }),
-      Accept: "application/json",
-      ...(fetchOptions.body ? { "Content-Type": "application/json" } : {}),
-      ...(fetchOptions.headers || {})
-    }
-  });
+  let response;
+  try {
+    response = await fetch(url, {
+      ...fetchOptions,
+      headers: {
+        apikey: key,
+        ...(modernSecret ? {} : { Authorization: `Bearer ${key}` }),
+        Accept: "application/json",
+        ...(fetchOptions.body ? { "Content-Type": "application/json" } : {}),
+        ...(fetchOptions.headers || {})
+      }
+    });
+  } catch (error) {
+    const wrapped = new Error(`network request failed: ${describeNetworkError(error)}`);
+    wrapped.code = error?.code || error?.cause?.code || "NETWORK_REQUEST_FAILED";
+    wrapped.cause = error;
+    throw wrapped;
+  }
   const text = await response.text();
   let body = null;
   try { body = text ? JSON.parse(text) : null; } catch { body = text; }

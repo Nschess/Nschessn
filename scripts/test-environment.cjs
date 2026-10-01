@@ -12,13 +12,12 @@ const path = require("path");
 const crypto = require("crypto");
 const https = require("https");
 const { spawnSync } = require("child_process");
-const { parseEnvFile, assertApprovedE2EProject } = require("./e2e-config.cjs");
+const { parseEnvFile, assertApprovedE2EProject, describeNetworkError } = require("./e2e-config.cjs");
+const { validateConfiguredFixtureContract } = require("./e2e-fixture-authority.cjs");
 
 const root = path.resolve(__dirname, "..");
 const envFile = process.env.E2E_ENV_FILE || path.join(root, ".env.e2e");
-const protectedNames = ["SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"];
-const generatedPrimary = /^nschess-e2e-[a-f0-9]{8}@proton\.me$/i;
-const generatedSecondary = /^nschess-e2e-b-[a-f0-9]{8,32}@proton\.me$/i;
+const protectedNames = ["SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_ACCESS_TOKEN", "SUPABASE_MANAGEMENT_TOKEN"];
 const safeTargetEnvironments = new Set(["local", "development", "test", "staging"]);
 
 class EnvironmentBlockedError extends Error {
@@ -113,13 +112,15 @@ function requiredConfiguration(values, { requireSecondary = true } = {}) {
   if (supabaseUrl && !/^https:\/\/[^/]+\.supabase\.co\/?$/i.test(supabaseUrl)) {
     issues.push("E2E_SUPABASE_URL must be the dedicated non-production Supabase HTTPS project URL.");
   }
-  if (primaryEmail && !generatedPrimary.test(primaryEmail)) {
-    issues.push("E2E_EMAIL must be the generated disposable form nschess-e2e-<8 hex>@proton.me; personal or production accounts are forbidden.");
-  }
+  const fixtureContract = validateConfiguredFixtureContract({
+    primaryEmail,
+    secondaryEmail,
+    requireSecondary,
+    projectRef: supabaseUrl ? (() => { try { return new URL(supabaseUrl).hostname.split(".")[0]; } catch { return ""; } })() : "",
+    env: process.env
+  });
+  issues.push(...fixtureContract.issues);
   if (primaryPassword && isPlaceholder(primaryPassword)) issues.push("E2E_PASSWORD is still a placeholder; configure the dedicated disposable primary account password.");
-  if (secondaryEmail && !generatedSecondary.test(secondaryEmail)) {
-    issues.push("E2E_SECOND_EMAIL must be the generated disposable form nschess-e2e-b-<hex>@proton.me; personal or production accounts are forbidden.");
-  }
   if (secondaryPassword && isPlaceholder(secondaryPassword)) issues.push("E2E_SECOND_PASSWORD is still a placeholder; configure the dedicated disposable secondary account password.");
   if ((secondaryEmail && !secondaryPassword) || (!secondaryEmail && secondaryPassword)) {
     issues.push("E2E_SECOND_EMAIL and E2E_SECOND_PASSWORD must be configured together, or both left empty so the local preflight can create Account B.");
@@ -138,7 +139,9 @@ function requiredConfiguration(values, { requireSecondary = true } = {}) {
     secondaryEmail,
     secondaryPassword,
     adminKey,
-    requireSecondary
+    requireSecondary,
+    fixtureMode: fixtureContract.mode,
+    fixtureContext: fixtureContract.context
   };
 }
 
@@ -161,6 +164,36 @@ function runProvisioning() {
   });
   if (result.error) throw new EnvironmentBlockedError([`BLOCKED/ENVIRONMENT: disposable E2E account validation could not start: ${result.error.message}`]);
   if (result.status !== 0) throw new EnvironmentBlockedError(["BLOCKED/ENVIRONMENT: disposable E2E account/fixture validation failed. Confirm the dedicated non-production Supabase project has the required Auth, profile, Store, matchmaking, migration, and RLS setup, then rerun `npm.cmd run test:environment`."]);
+}
+
+async function checkHttpsConnectivity(configuration) {
+  const endpoint = `${configuration.supabaseUrl}/rest/v1/`;
+  await new Promise((resolve, reject) => {
+    let parsed;
+    try { parsed = new URL(endpoint); } catch (error) { reject(error); return; }
+    const request = https.request({
+      hostname: parsed.hostname,
+      port: parsed.port || 443,
+      path: `${parsed.pathname}${parsed.search}`,
+      method: "GET",
+      headers: { Accept: "application/json" }
+    });
+    const timer = setTimeout(() => request.destroy(new Error("HTTPS connectivity probe timed out.")), 10000);
+    request.once("response", (response) => {
+      clearTimeout(timer);
+      response.resume();
+      // Any HTTP response proves DNS/TCP/TLS/HTTPS reachability. Auth and
+      // schema checks remain the responsibility of the guarded provisioning.
+      resolve();
+    });
+    request.once("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    request.end();
+  }).catch((error) => {
+    throw new EnvironmentBlockedError([`BLOCKED/ENVIRONMENT: HTTPS connectivity to the reviewed Supabase project failed before provisioning: ${describeNetworkError(error)}`]);
+  });
 }
 
 async function checkRealtime(configuration) {
@@ -198,7 +231,7 @@ async function checkRealtime(configuration) {
     });
     request.end();
   }).catch((error) => {
-    throw new EnvironmentBlockedError([`BLOCKED/ENVIRONMENT: Realtime preflight failed for the dedicated Supabase project: ${error.message} Apply the Realtime publication/migration setup and rerun \`npm.cmd run test:environment\`.`]);
+    throw new EnvironmentBlockedError([`BLOCKED/ENVIRONMENT: Realtime preflight failed for the dedicated Supabase project: ${describeNetworkError(error)} Apply the Realtime publication/migration setup and rerun \`npm.cmd run test:environment\`.`]);
   });
 }
 
@@ -223,6 +256,7 @@ async function run() {
   if (!configuration.secondaryEmail && !configuration.secondaryPassword) {
     console.log("INFO  test environment: local preflight will create the generated disposable Account B fixture");
   }
+  await checkHttpsConnectivity(configuration);
   runProvisioning();
   ({ configuration } = refreshConfiguration());
   if (configuration.missing.length || configuration.issues.length) block(configuration);
@@ -239,4 +273,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { EnvironmentBlockedError, loadPublicEnvironment, requiredConfiguration, run };
+module.exports = { EnvironmentBlockedError, loadPublicEnvironment, requiredConfiguration, checkHttpsConnectivity, run };

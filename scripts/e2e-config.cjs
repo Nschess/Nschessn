@@ -23,6 +23,35 @@ function blockProject(reason) {
   });
 }
 
+function describeNetworkError(error) {
+  const queue = [error];
+  const seen = new Set();
+  const details = [];
+  while (queue.length && seen.size < 24) {
+    const current = queue.shift();
+    if (!current || (typeof current !== "object" && typeof current !== "function") || seen.has(current)) continue;
+    seen.add(current);
+    for (const key of ["cause", "errors"]) {
+      const nested = current[key];
+      if (Array.isArray(nested)) queue.push(...nested);
+      else if (nested) queue.push(nested);
+    }
+    for (const key of ["code", "errno", "syscall", "hostname", "address", "port"]) {
+      const value = current[key];
+      if (value !== undefined && value !== null && value !== "") details.push(`${key}=${String(value)}`);
+    }
+    if (current.message) details.push(`message=${String(current.message).replace(/[\r\n]+/g, " ").slice(0, 180)}`);
+  }
+  const codes = [...new Set(details.filter((value) => /^(code|errno)=/.test(value)).map((value) => value.split("=", 2)[1]))];
+  let layer = "network request failure";
+  if (codes.some((code) => ["EACCES", "EPERM"].includes(code))) layer = "outbound socket denied by execution environment";
+  else if (codes.some((code) => ["ENOTFOUND", "EAI_AGAIN", "EAI_FAIL"].includes(code))) layer = "DNS resolution failure";
+  else if (codes.some((code) => ["ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH"].includes(code))) layer = "TCP connection failure";
+  else if (codes.some((code) => ["ETIMEDOUT", "ESOCKETTIMEDOUT"].includes(code))) layer = "network timeout";
+  else if (codes.some((code) => /^(CERT|ERR_TLS|UNABLE_TO_VERIFY_LEAF_SIGNATURE)/i.test(code))) layer = "TLS/certificate failure";
+  return `${layer}${details.length ? `; ${[...new Set(details)].slice(0, 8).join(", ")}` : ""}`;
+}
+
 // Approval is reviewed source, never an environment label or a preflight flag.
 // Callers load only their explicit E2E env file before entering this guard.
 function assertApprovedE2EProject(values = process.env) {
@@ -80,4 +109,4 @@ function assertApprovedBrowserConfig(config) {
   return { url: expected.url, anonKey: expected.anonKey };
 }
 
-module.exports = { discoverSupabaseConfig, parseEnvFile, assertApprovedE2EProject, assertApprovedBrowserConfig };
+module.exports = { discoverSupabaseConfig, parseEnvFile, assertApprovedE2EProject, assertApprovedBrowserConfig, describeNetworkError };

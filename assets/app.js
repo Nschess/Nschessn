@@ -5309,6 +5309,212 @@
         await hydrateAuthoritativeDailyPuzzle({ reason: "retry" });
       }
     }
+    // The first interactive lesson pilots use the server verifier as their
+    // only canonical state. Legacy tutorial state remains available for the
+    // other lessons and for offline practice, but it cannot settle a pilot.
+    const authenticatedLessonPilotIds = new Set([
+      "setup", "castle", "mate", "pawn",
+      "beginner-quest-center-spark",
+      "beginner-quest-queen-pawn-path",
+      "beginner-quest-two-knights",
+      "beginner-quest-space-builder",
+      "beginner-quest-quiet-castle-plan",
+      "beginner-quest-fianchetto-door",
+      "beginner-quest-english-step",
+      "beginner-quest-knight-before-queen"
+    ]);
+    let lessonTaskRuntime = null;
+    let lessonTaskHydrationPromise = null;
+    let lessonTaskRequestEpoch = 0;
+    let lessonTaskViewEpoch = 0;
+    let lessonTaskPendingSubmissionId = "";
+
+    function isAuthenticatedLessonPilot(lessonId = "") {
+      return isApplicationAuthenticated() && authenticatedLessonPilotIds.has(String(lessonId || ""));
+    }
+
+    function normalizeLessonTaskResponse(response) {
+      const source = response && typeof response === "object" ? response : {};
+      return {
+        assignmentId: String(source.assignmentId || ""),
+        lessonId: String(source.lessonId || ""),
+        taskVersion: Math.max(1, Number(source.taskVersion) || 1),
+        taskMode: String(source.taskMode || "move_sequence"),
+        fen: String(source.fen || ""),
+        title: String(source.title || ""),
+        prompt: String(source.prompt || ""),
+        theme: String(source.theme || ""),
+        state: String(source.state || (source.completed ? "completed" : "active")),
+        revision: Math.max(0, Number(source.revision) || 0),
+        attempts: Math.max(0, Number(source.attempts) || 0),
+        wrongAttempts: Math.max(0, Number(source.wrongAttempts) || 0),
+        completed: Boolean(source.completed || source.state === "completed"),
+        rewarded: Boolean(source.rewarded),
+        accepted: source.accepted === undefined ? null : Boolean(source.accepted),
+        idempotent: Boolean(source.idempotent),
+        reason: String(source.reason || ""),
+        progression: source.progression && typeof source.progression === "object" ? source.progression : null
+      };
+    }
+
+    function invalidateLessonTaskRuntime({ clearRuntime = true, view = true } = {}) {
+      lessonTaskRequestEpoch += 1;
+      if (view) lessonTaskViewEpoch += 1;
+      lessonTaskPendingSubmissionId = "";
+      lessonTaskHydrationPromise = null;
+      if (clearRuntime) lessonTaskRuntime = null;
+      else if (lessonTaskRuntime) lessonTaskRuntime = { ...lessonTaskRuntime, pendingSubmissionId: "", status: "stale" };
+      return { requestEpoch: lessonTaskRequestEpoch, viewEpoch: lessonTaskViewEpoch };
+    }
+
+    async function hydrateAuthenticatedLessonTask(lessonId, { reason = "open" } = {}) {
+      const provider = getAuthProvider();
+      const normalizedLessonId = String(lessonId || "");
+      if (!isAuthenticatedLessonPilot(normalizedLessonId) || !provider?.getLessonTask) return null;
+      const accountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+      if (lessonTaskHydrationPromise
+        && lessonTaskRuntime?.lessonId === normalizedLessonId
+        && lessonTaskRuntime?.accountId === accountId) return lessonTaskHydrationPromise;
+      const requestEpoch = ++lessonTaskRequestEpoch;
+      const viewEpoch = lessonTaskViewEpoch;
+      lessonTaskRuntime = {
+        ...(lessonTaskRuntime || {}),
+        status: "loading",
+        accountId,
+        lessonId: normalizedLessonId,
+        requestEpoch,
+        viewEpoch,
+        pendingSubmissionId: ""
+      };
+      lessonTaskPendingSubmissionId = "";
+      const promise = Promise.resolve(provider.getLessonTask(normalizedLessonId))
+        .then((payload) => {
+          const response = normalizeLessonTaskResponse(payload);
+          const currentAccountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+          if (requestEpoch !== lessonTaskRequestEpoch
+            || viewEpoch !== lessonTaskViewEpoch
+            || accountId !== currentAccountId
+            || !isAuthenticatedLessonPilot(normalizedLessonId)) return null;
+          if (!response.assignmentId || !response.fen) {
+            lessonTaskPendingSubmissionId = "";
+            lessonTaskRuntime = { ...lessonTaskRuntime, status: "unavailable", pendingSubmissionId: "" };
+            renderBeginnerTutorial(false);
+            return null;
+          }
+          lessonTaskRuntime = {
+            ...response,
+            status: response.completed ? "completed" : "ready",
+            accountId,
+            lessonId: normalizedLessonId,
+            requestEpoch,
+            viewEpoch,
+            pendingSubmissionId: "",
+            completionPresentation: response.completed ? "saved" : "pending"
+          };
+          if (CoachChess) {
+            try { tutorialGame = new CoachChess(response.fen); } catch { tutorialGame = null; }
+          }
+          tutorialBoardState = tutorialGame ? fenToSquares(tutorialGame.fen().split(/\s+/)[0]) : fenToSquares(response.fen);
+          selectedTutorialSquare = "";
+          tutorialLastMove = null;
+          tutorialMoveStep = 0;
+          renderBeginnerTutorial(false);
+          if (response.progression) {
+            playerProgressionEpoch += 1;
+            playerProgressionRefreshPromise = null;
+            playerProgressionRefreshAccountId = "";
+            playerProgressionRefreshEpoch = 0;
+            applyPlayerProgression(response.progression);
+            renderHomeDashboard();
+            renderBeginnerProgress();
+          } else if (response.completed) {
+            void refreshPlayerProgression();
+          }
+          return lessonTaskRuntime;
+        })
+        .catch(() => {
+          if (requestEpoch !== lessonTaskRequestEpoch || viewEpoch !== lessonTaskViewEpoch) return null;
+          lessonTaskRuntime = { ...lessonTaskRuntime, status: "unavailable", pendingSubmissionId: "" };
+          lessonTaskPendingSubmissionId = "";
+          renderBeginnerTutorial(false);
+          return null;
+        })
+        .finally(() => {
+          if (lessonTaskHydrationPromise === promise) lessonTaskHydrationPromise = null;
+        });
+      lessonTaskHydrationPromise = promise;
+      return promise;
+    }
+
+    function lessonMoveUci(move) {
+      if (!move?.from || !move?.to) return "";
+      return `${String(move.from)}${String(move.to)}${String(move.promotion || "")}`.toLowerCase();
+    }
+
+    async function submitAuthenticatedLessonTaskMove(uci) {
+      const runtime = lessonTaskRuntime;
+      const provider = getAuthProvider();
+      if (!runtime?.assignmentId || runtime.status === "completed" || !provider?.submitLessonTaskMove || lessonTaskPendingSubmissionId) return;
+      const accountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+      const requestEpoch = lessonTaskRequestEpoch;
+      const viewEpoch = lessonTaskViewEpoch;
+      const submissionId = `${runtime.assignmentId}:${runtime.revision}:${requestEpoch}`;
+      lessonTaskPendingSubmissionId = submissionId;
+      lessonTaskRuntime = { ...runtime, pendingSubmissionId: submissionId };
+      setTutorialCoach("Checking that move on the server…");
+      try {
+        const response = normalizeLessonTaskResponse(await provider.submitLessonTaskMove(runtime.assignmentId, uci, runtime.revision));
+        const currentAccountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+        if (requestEpoch !== lessonTaskRequestEpoch || viewEpoch !== lessonTaskViewEpoch
+          || accountId !== currentAccountId || !isAuthenticatedLessonPilot(runtime.lessonId)
+          || lessonTaskPendingSubmissionId !== submissionId) return;
+        lessonTaskPendingSubmissionId = "";
+        if (!response.assignmentId || response.assignmentId !== runtime.assignmentId || !response.fen) {
+          await hydrateAuthenticatedLessonTask(runtime.lessonId, { reason: "invalid-response" });
+          return;
+        }
+        lessonTaskRuntime = {
+          ...response,
+          status: response.completed ? "completed" : "ready",
+          accountId,
+          lessonId: runtime.lessonId,
+          requestEpoch,
+          viewEpoch,
+          pendingSubmissionId: "",
+          completionPresentation: response.completed ? "earned" : "pending"
+        };
+        if (CoachChess) {
+          try { tutorialGame = new CoachChess(response.fen); } catch { tutorialGame = null; }
+        }
+        tutorialBoardState = tutorialGame ? fenToSquares(tutorialGame.fen().split(/\s+/)[0]) : fenToSquares(response.fen);
+        selectedTutorialSquare = "";
+        tutorialLastMove = null;
+        tutorialMoveStep = 0;
+        if (response.progression) {
+          playerProgressionEpoch += 1;
+          playerProgressionRefreshPromise = null;
+          playerProgressionRefreshAccountId = "";
+          playerProgressionRefreshEpoch = 0;
+          applyPlayerProgression(response.progression);
+          renderHomeDashboard();
+          renderBeginnerProgress();
+        }
+        renderBeginnerTutorial(false);
+        setTutorialCoach(response.completed
+          ? "Lesson verified and complete. +50 XP was awarded canonically."
+          : response.accepted === false
+            ? "That move is legal, but it is not the verified lesson move. Try again from the confirmed server position."
+            : "Good move. Continue from the confirmed server position.", response.completed);
+      } catch (error) {
+        if (requestEpoch !== lessonTaskRequestEpoch || viewEpoch !== lessonTaskViewEpoch || lessonTaskPendingSubmissionId !== submissionId) return;
+        lessonTaskPendingSubmissionId = "";
+        if (lessonTaskRuntime?.pendingSubmissionId === submissionId) lessonTaskRuntime = { ...lessonTaskRuntime, pendingSubmissionId: "" };
+        setTutorialCoach(/revision|changed on another device|40001/i.test(String(error?.message || error?.code || ""))
+          ? "This lesson changed elsewhere. Refreshing the verified position…"
+          : "The server did not confirm that move. Refreshing the verified position…");
+        await hydrateAuthenticatedLessonTask(runtime.lessonId, { reason: "retry" });
+      }
+    }
     let streak = puzzleStateMatchesBank ? Math.max(0, Number(savedPuzzleState.streak) || 0) : 0;
     let puzzleXp = Math.max(0, Number(savedPuzzleState.xp) || 0);
     let puzzleCoins = Math.max(0, Number(savedPuzzleState.coins) || 0);
@@ -5389,7 +5595,15 @@
       } else if (attempts > 0 && accuracy !== null && accuracy < TRAINING_HUB_ACCURACY_THRESHOLD) {
         recommendation = { label: "Sharpen your tactics", reason: `Your server-settled puzzle accuracy is ${accuracy}%. Practice one focused pattern next.`, action: "Train tactics", href: "#puzzles", homeAction: "puzzle-plan", homePlan: "Tactics" };
       } else if (nextLesson) {
-        recommendation = { label: `Continue ${nextLesson.title}`, reason: "Your next supported lesson is ready in the guided path.", action: "Open lesson", href: "#paths" };
+        const pilotLesson = typeof authenticatedLessonPilotIds !== "undefined"
+          && authenticatedLessonPilotIds.has(nextLesson.id);
+        recommendation = {
+          label: `Continue ${nextLesson.title}`,
+          reason: "Your next supported lesson is ready in the guided path.",
+          action: "Open lesson",
+          href: pilotLesson ? "#tutorial" : "#paths",
+          ...(pilotLesson ? { homeAction: "lesson-task", lessonId: nextLesson.id } : {})
+        };
       } else if (weeklyXp < TRAINING_HUB_WEEKLY_XP_TARGET) {
         recommendation = { label: "Keep your weekly rhythm", reason: `${TRAINING_HUB_WEEKLY_XP_TARGET - weeklyXp} XP left in this week's target.`, action: "Start a short session", href: "#puzzles", homeAction: "puzzle-plan", homePlan: "adaptive" };
       } else {
@@ -6742,6 +6956,9 @@
       const list = document.getElementById("tutorialLessonList");
       if (!list) return;
       const completed = new Set(beginnerTutorialState.completed || []);
+      if (isApplicationAuthenticated()) {
+        completedPathLessons.forEach((lessonId) => completed.add(String(lessonId)));
+      }
       list.replaceChildren(...beginnerTutorialLessons.map((lesson, index) => {
         const button = document.createElement("button");
         button.type = "button";
@@ -6851,6 +7068,10 @@
     }
 
     function completeTutorialMove(lesson, move = getActiveTutorialMove(lesson)) {
+      if (isAuthenticatedLessonPilot(lesson?.id)) {
+        setTutorialCoach("This pilot lesson uses server-verified moves.");
+        return;
+      }
       if (!move) return;
       const moves = getTutorialMoves(lesson);
       const legalMove = getTutorialLegalMove(move);
@@ -6887,6 +7108,46 @@
       if (!tutorialGame) {
         setTutorialCoach("Chess rules are still loading. Try again in a moment.");
         playAudioCue("hint");
+        return;
+      }
+      if (isAuthenticatedLessonPilot(lesson?.id)) {
+        const runtime = lessonTaskRuntime;
+        if (!runtime || runtime.status === "loading" || runtime.status === "unavailable") {
+          setTutorialCoach("The server-verified lesson is still loading. Try again in a moment.");
+          return;
+        }
+        if (runtime.completed || lessonTaskPendingSubmissionId) return;
+        const clickedPiece = getTutorialPiece(name);
+        if (!selectedTutorialSquare) {
+          if (clickedPiece && clickedPiece.color !== tutorialGame.turn()) {
+            setTutorialCoach(`${getTutorialStatusLine()} You can only move ${getTutorialTurnName()} pieces right now.`);
+            playAudioCue("illegal");
+            return;
+          }
+          if (clickedPiece) {
+            selectedTutorialSquare = name;
+            setTutorialCoach("Choose a legal destination. The server will verify the lesson step.");
+            renderTutorialBoard();
+          } else {
+            setTutorialCoach("Select one of your legal pieces to begin the verified task.");
+          }
+          return;
+        }
+        if (name === selectedTutorialSquare) {
+          selectedTutorialSquare = "";
+          renderTutorialBoard();
+          return;
+        }
+        const selectedLegalMoves = tutorialGame.moves({ square: selectedTutorialSquare, verbose: true });
+        const attemptedLegalMove = selectedLegalMoves.find((legal) => legal.to === name);
+        if (!attemptedLegalMove) {
+          setTutorialCoach("That move is not legal in the confirmed position. Try a highlighted destination.");
+          playAudioCue("illegal");
+          renderTutorialBoard();
+          return;
+        }
+        selectedTutorialSquare = "";
+        void submitAuthenticatedLessonTaskMove(lessonMoveUci(attemptedLegalMove));
         return;
       }
       if (!move) {
@@ -6941,6 +7202,10 @@
     }
 
     function completeTutorialQuiz(lesson) {
+      if (isAuthenticatedLessonPilot(lesson?.id)) {
+        setTutorialCoach("This pilot lesson completes only after the server verifies its task.");
+        return;
+      }
       const completed = new Set(beginnerTutorialState.completed || []);
       const rewarded = new Set(beginnerTutorialState.rewarded || []);
       const achievements = new Set(beginnerTutorialState.achievements || []);
@@ -6972,6 +7237,19 @@
     function renderTutorialQuiz(lesson) {
       const quiz = document.getElementById("tutorialQuiz");
       if (!quiz) return;
+      const pilotRuntime = authenticatedLessonPilotIds.has(String(lesson?.id || ""))
+        && isApplicationAuthenticated()
+        && lessonTaskRuntime?.lessonId === lesson.id;
+      if (pilotRuntime) {
+        const runtime = lessonTaskRuntime;
+        quiz.replaceChildren(
+          createBookText("strong", "game-unlock", runtime.completed ? "Verified lesson complete" : "Server-verified task"),
+          createBookText("span", "", runtime.completed
+            ? "This completion is already saved. No replay can award another reward."
+            : "Make a legal move on the confirmed position. The server decides correctness and completion.")
+        );
+        return;
+      }
       const moves = getTutorialMoves(lesson);
       if (tutorialMoveStep < moves.length) {
         const move = getActiveTutorialMove(lesson);
@@ -7013,6 +7291,35 @@
     function renderBeginnerTutorial(resetBoard = true) {
       const lesson = getTutorialLesson();
       if (!lesson) return;
+      if (lessonTaskRuntime && lessonTaskRuntime.lessonId !== String(lesson.id || "")) {
+        invalidateLessonTaskRuntime({ clearRuntime: true, view: true });
+      }
+      const pilot = authenticatedLessonPilotIds.has(String(lesson.id || ""));
+      const pilotRuntime = pilot && isApplicationAuthenticated() && lessonTaskRuntime?.lessonId === lesson.id
+        && lessonTaskRuntime.accountId === String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "")
+        && ["ready", "completed"].includes(lessonTaskRuntime.status)
+        ? lessonTaskRuntime
+        : null;
+      if (pilot && isApplicationAuthenticated() && !pilotRuntime) {
+        tutorialGame = null;
+        selectedTutorialSquare = "";
+        tutorialLastMove = null;
+        tutorialMoveStep = 0;
+        tutorialBoardState = fenToSquares("8/8/8/8/8/8/8/8");
+        document.getElementById("tutorialBadge").textContent = lesson.badge;
+        document.getElementById("tutorialLessonTitle").textContent = lesson.title;
+        document.getElementById("tutorialLessonText").textContent = "Loading the server-verified lesson position…";
+        document.getElementById("tutorialReward").textContent = "Verified reward: +50 XP on completion";
+        document.getElementById("tutorialProgressText").textContent = "Server task loading";
+        setTutorialCoach("Loading the server-verified lesson…");
+        renderTutorialLessonList();
+        renderTutorialBoard();
+        renderTutorialQuiz(lesson);
+        renderTutorialAchievements();
+        void hydrateAuthenticatedLessonTask(lesson.id);
+        return;
+      }
+      if (pilotRuntime) resetBoard = false;
       if (resetBoard) {
         tutorialGame = null;
         if (CoachChess) {
@@ -7030,12 +7337,22 @@
       }
       const completed = new Set(beginnerTutorialState.completed || []);
       const moves = getTutorialMoves(lesson);
-      const progress = Math.round((completed.size / beginnerTutorialLessons.length) * 100);
+      const progress = pilotRuntime
+        ? (pilotRuntime.completed ? 100 : 0)
+        : Math.round((completed.size / beginnerTutorialLessons.length) * 100);
       document.getElementById("tutorialBadge").textContent = lesson.badge;
       document.getElementById("tutorialLessonTitle").textContent = lesson.title;
-      document.getElementById("tutorialLessonText").textContent = `${lesson.text} Guided moves: ${moves.length}.`;
-      document.getElementById("tutorialReward").textContent = `Reward: +${lesson.reward.xp} XP, +${lesson.reward.coins} coins`;
-      document.getElementById("tutorialProgressText").textContent = `${completed.size}/${beginnerTutorialLessons.length} lessons complete`;
+      document.getElementById("tutorialLessonText").textContent = pilotRuntime
+        ? `${pilotRuntime.prompt || lesson.text} Server-verified task.`
+        : `${lesson.text} Guided moves: ${moves.length}.`;
+      document.getElementById("tutorialReward").textContent = pilotRuntime
+        ? (pilotRuntime.completed
+          ? (pilotRuntime.completionPresentation === "earned" ? "Reward earned: +50 XP" : "Already complete · reward saved")
+          : "Verified reward: +50 XP on completion")
+        : `Reward: +${lesson.reward.xp} XP, +${lesson.reward.coins} coins`;
+      document.getElementById("tutorialProgressText").textContent = pilotRuntime
+        ? (pilotRuntime.completed ? "Verified complete" : `Attempts ${pilotRuntime.attempts} · Wrong ${pilotRuntime.wrongAttempts}`)
+        : `${completed.size}/${beginnerTutorialLessons.length} lessons complete`;
       document.getElementById("tutorialProgressFill").style.setProperty("--tutorial-progress", `${progress}%`);
       document.getElementById("tutorialCoordinates").textContent = tutorialCoordinatesOn ? "Coords On" : "Coords Off";
       document.getElementById("tutorialCoordinates").setAttribute("aria-pressed", String(tutorialCoordinatesOn));
@@ -7045,18 +7362,29 @@
       document.getElementById("tutorialVoice").setAttribute("aria-pressed", String(tutorialVoiceOn));
       document.getElementById("tutorialNext").textContent = currentTutorialLesson >= beginnerTutorialLessons.length - 1 ? "Finish path" : "Next lesson";
       const move = getActiveTutorialMove(lesson);
-      setTutorialCoach(move ? `${lesson.coach} ${getTutorialStatusLine()} Step ${tutorialMoveStep + 1} of ${moves.length}: ${move.from} to ${move.correct}.` : lesson.coach);
+      setTutorialCoach(pilotRuntime
+        ? (pilotRuntime.completed
+          ? (pilotRuntime.completionPresentation === "earned"
+            ? "Lesson verified and complete. +50 XP was awarded canonically."
+            : "This lesson was already completed. Your canonical reward is saved.")
+          : `${pilotRuntime.prompt || lesson.coach} Make one legal move.`)
+        : (move ? `${lesson.coach} ${getTutorialStatusLine()} Step ${tutorialMoveStep + 1} of ${moves.length}: ${move.from} to ${move.correct}.` : lesson.coach));
       renderTutorialLessonList();
       renderTutorialBoard();
       renderTutorialQuiz(lesson);
       renderTutorialAchievements();
-      saveBeginnerTutorialState();
+      if (!pilotRuntime) saveBeginnerTutorialState();
     }
 
     function setupBeginnerTutorial() {
       if (!document.getElementById("tutorialBoard")) return;
       document.getElementById("tutorialHint")?.addEventListener("click", () => {
         const lesson = getTutorialLesson();
+        if (isAuthenticatedLessonPilot(lesson?.id)) {
+          setTutorialCoach("Hints can explain the idea, but the server keeps the verified solution private.");
+          playAudioCue("hint");
+          return;
+        }
         const move = getActiveTutorialMove(lesson);
         setTutorialCoach(move
           ? `Hint: select ${move.from}, then try ${move.correct}. ${lesson.text}`
@@ -7084,6 +7412,11 @@
         playAudioCue("ui");
       });
       document.getElementById("tutorialReplay")?.addEventListener("click", () => {
+        const lesson = getTutorialLesson();
+        if (isAuthenticatedLessonPilot(lesson?.id)) {
+          void hydrateAuthenticatedLessonTask(lesson.id, { reason: "retry" });
+          return;
+        }
         renderBeginnerTutorial(true);
         playAudioCue("replay");
       });
@@ -8337,6 +8670,21 @@
       document.getElementById("realPuzzleFeedback").textContent = `${names[plan] || "Mini-game"} started. No pressure: solve one position and collect rewards.`;
     }
 
+    function openAuthenticatedLessonById(lessonId) {
+      const id = String(lessonId || "");
+      const index = beginnerTutorialLessons.findIndex((lesson) => lesson.id === id);
+      if (index < 0 || !isAuthenticatedLessonPilot(id)) return;
+      currentTutorialLesson = index;
+      invalidateLessonTaskRuntime({ clearRuntime: true, view: true });
+      const open = () => {
+        if (window.location.hash !== "#tutorial") window.location.hash = "#tutorial";
+        window.requestAnimationFrame(() => {
+          if (getTutorialLesson()?.id === id) renderBeginnerTutorial(true);
+        });
+      };
+      open();
+    }
+
     function runHomeAction(action, plan = "main", reviewPgn = "", trigger = null) {
       if (action) trackProductSignal("home_action", { source: action, plan });
       if (action === "claim-daily-ritual") {
@@ -8359,6 +8707,11 @@
 
       if (action === "daily-puzzle") {
         openRealPuzzleExperience("Daily");
+        return;
+      }
+
+      if (action === "lesson-task") {
+        openAuthenticatedLessonById(trigger?.dataset?.homeLessonId || "");
         return;
       }
 
@@ -14858,6 +15211,7 @@
       if (step[3]) link.dataset.homeAction = step[3]; else delete link.dataset.homeAction;
       if (step[4]) link.dataset.homePlan = step[4]; else delete link.dataset.homePlan;
       if (!step[3]) delete link.dataset.homePlan;
+      if (step[5]) link.dataset.homeLessonId = step[5]; else delete link.dataset.homeLessonId;
       if (step[1] === "#play") { link.dataset.siteTab = "play"; link.dataset.sitePanel = "play"; }
       else { delete link.dataset.siteTab; delete link.dataset.sitePanel; }
     }
@@ -14958,7 +15312,7 @@
       const profile = isApplicationAuthenticated() ? readLearnerProfile() : {};
       const minutes = [5, 10, 15].includes(Number(profile.sessionMinutes)) ? Number(profile.sessionMinutes) : 10;
       const sessionStep = trainingHub?.status === "ready"
-        ? [trainingHub.recommendation.reason, trainingHub.recommendation.href, trainingHub.recommendation.action, trainingHub.recommendation.homeAction || "", trainingHub.recommendation.homePlan || ""]
+        ? [trainingHub.recommendation.reason, trainingHub.recommendation.href, trainingHub.recommendation.action, trainingHub.recommendation.homeAction || "", trainingHub.recommendation.homePlan || "", trainingHub.recommendation.lessonId || ""]
         : nextStep;
       const coachVoice = getPremiumSessionVoice(focus, sessionStep, minutes);
       const sessionTitle = document.getElementById("homeSessionTitle");
@@ -15779,7 +16133,7 @@
           : ["Solve today's puzzle for XP and coins.", "#puzzles", "Start daily puzzle", "daily-puzzle", ""];
       const onboardingPlan = authenticated && !safeGameStats.played && !lessonCount ? getOnboardingPlan(readLearnerProfile()) : null;
       const nextStep = trainingHub.status === "ready"
-        ? [trainingHub.recommendation.reason, trainingHub.recommendation.href, trainingHub.recommendation.action, trainingHub.recommendation.homeAction || "", trainingHub.recommendation.homePlan || ""]
+        ? [trainingHub.recommendation.reason, trainingHub.recommendation.href, trainingHub.recommendation.action, trainingHub.recommendation.homeAction || "", trainingHub.recommendation.homePlan || "", trainingHub.recommendation.lessonId || ""]
         : authenticated
           ? ["Progression is loading.", "#login", "Loading training plan", "", ""]
           : onboardingPlan || defaultNextStep;
@@ -15826,6 +16180,8 @@
         else delete heroContinue.dataset.homeAction;
         if (nextStep[4]) heroContinue.dataset.homePlan = nextStep[4];
         else delete heroContinue.dataset.homePlan;
+        if (nextStep[5]) heroContinue.dataset.homeLessonId = nextStep[5];
+        else delete heroContinue.dataset.homeLessonId;
       }
 
       const continueAction = document.getElementById("homeContinueAction");
@@ -30346,6 +30702,7 @@
 
       function showHome(shouldScroll = false) {
         if (isAuthenticatedDailyPuzzle()) invalidateDailyPuzzleOperation({ view: true });
+        if (lessonTaskRuntime) invalidateLessonTaskRuntime({ clearRuntime: false, view: true });
         releaseActivePlayScrollAnchor();
         boardInteractionEngine.cancelAll({ type: "routechange" });
         cancelCoachPremove();
@@ -30397,6 +30754,14 @@
           } else if (!dailyServerRuntime?.fen || ["unavailable", "stale"].includes(dailyServerRuntime?.status)) {
             dailyViewEpoch += 1;
             void hydrateAuthoritativeDailyPuzzle({ reason: "route" });
+          }
+        }
+        if (lessonTaskRuntime && config.tab !== "tutorial") invalidateLessonTaskRuntime({ clearRuntime: false, view: true });
+        if (config.tab === "tutorial" && isApplicationAuthenticated()) {
+          const activeLesson = getTutorialLesson?.();
+          if (activeLesson && isAuthenticatedLessonPilot(activeLesson.id)) {
+            lessonTaskViewEpoch += 1;
+            void hydrateAuthenticatedLessonTask(activeLesson.id, { reason: "route" });
           }
         }
         boardInteractionEngine.cancelAll({ type: "routechange" });
@@ -31548,6 +31913,14 @@
           p_payload: payload && typeof payload === "object" ? payload : {}
         }),
         getPlayerProgression: () => callFriendRpc("get_player_progression"),
+        getLessonTask: (lessonId) => callFriendRpc("get_lesson_task", {
+          p_lesson_id: String(lessonId || "").trim()
+        }),
+        submitLessonTaskMove: (assignmentId, moveUci, revision) => callFriendRpc("submit_lesson_task_move", {
+          p_assignment_id: String(assignmentId || ""),
+          p_move_uci: String(moveUci || "").trim().toLowerCase(),
+          p_expected_revision: Math.max(0, Number(revision) || 0)
+        }),
         getDailyPuzzle: () => callFriendRpc("get_daily_puzzle"),
         submitDailyPuzzleMove: (assignmentId, uci, revision) => callFriendRpc("submit_daily_puzzle_move", {
           p_assignment_id: String(assignmentId || ""),
@@ -32519,6 +32892,7 @@
 
     function resetApplicationAccountState(previousAccountId = "", { status = "signed_out", render = true } = {}) {
       invalidateDailyPuzzleRuntime();
+      invalidateLessonTaskRuntime({ clearRuntime: true, view: true });
       applicationAuthAccount = null;
       applicationAuthState = status === "error" ? "error" : status === "loading" ? "loading" : "guest";
       setStoreAuthState(status === "loading" ? "unknown" : status);
@@ -32622,6 +32996,11 @@
       if (realPuzzleMode === "Daily") {
         dailyViewEpoch += 1;
         void hydrateAuthoritativeDailyPuzzle({ reason: "account" });
+      }
+      const activeLesson = getTutorialLesson?.();
+      if (activeLesson && authenticatedLessonPilotIds.has(String(activeLesson.id || ""))) {
+        lessonTaskViewEpoch += 1;
+        void hydrateAuthenticatedLessonTask(activeLesson.id, { reason: "account" });
       }
       void refreshServerStoreState().catch(() => {});
       void refreshStoreGiftInbox();
