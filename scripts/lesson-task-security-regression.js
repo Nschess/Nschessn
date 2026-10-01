@@ -7,8 +7,10 @@ const migration = fs.readFileSync(path.join(root, "supabase", "migrations", "202
 const progression = fs.readFileSync(path.join(root, "supabase", "migrations", "20260919_canonical_player_progression.sql"), "utf8");
 const slice1 = fs.readFileSync(path.join(root, "supabase", "migrations", "20260921_daily_puzzle_trust_boundary.sql"), "utf8");
 const dailyVerifier = fs.readFileSync(path.join(root, "supabase", "migrations", "20260922_daily_puzzle_server_verifier.sql"), "utf8");
+const expansion = fs.readFileSync(path.join(root, "supabase", "migrations", "20261001_interactive_lesson_wave_expansion.sql"), "utf8");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const liveHarness = fs.readFileSync(path.join(root, "scripts", "lesson-task-security-e2e.cjs"), "utf8");
+const { loadVerifiedLessonFixtures } = require(path.join(root, "scripts", "lesson-task-fixtures.cjs"));
 const { progressionProjection } = require(path.join(root, "scripts", "lesson-task-security-e2e.cjs"));
 
 const checks = [];
@@ -33,6 +35,16 @@ check("contains exactly the three pilot lesson IDs", () => {
   const catalog = bodyAfter("insert into private.lesson_task_catalog");
   const ids = [...catalog.matchAll(/\n\s*\(\n\s*'([^']+)'/g)].map((match) => match[1]);
   assert.deepEqual(ids, ["setup", "castle", "mate"]);
+});
+
+check("Phase B promotes every engine-validated remaining fixture", () => {
+  const fixtureIds = [...loadVerifiedLessonFixtures(root).keys()];
+  assert.equal(fixtureIds.length, 47);
+  const phaseBIds = fixtureIds.filter((id) => !["setup", "castle", "mate", "pawn", "beginner-quest-center-spark", "beginner-quest-queen-pawn-path", "beginner-quest-two-knights", "beginner-quest-space-builder", "beginner-quest-quiet-castle-plan", "beginner-quest-fianchetto-door", "beginner-quest-english-step", "beginner-quest-knight-before-queen"].includes(id));
+  assert.equal(phaseBIds.length, 35);
+  assert.match(expansion, /Phase B lesson task wave is incomplete/);
+  for (const id of phaseBIds) assert.match(expansion, new RegExp(`'${id}',1,'move_sequence'`));
+  assert.match(liveHarness, /const pilots = fixturePilots/);
 });
 
 check("pilot catalog is private, RLS-protected, and inaccessible to browser roles", () => {

@@ -172,7 +172,8 @@ function testVerifierShape() {
     "20260927_block_generic_verified_lesson_settlement.sql": ["settle_player_progression", "lesson_verification_capabilities", "lesson_completed"],
     "20260928_lesson_capability_task_fk.sql": ["lesson_verification_capabilities_task_version_fk", "lesson_verification_capability_task_guard", "validate_lesson_verification_capability"],
     "20260929_interactive_lesson_wave_opening.sql": ["beginner-quest-center-spark", "beginner-quest-knight-before-queen", "server_verified_move"],
-    "20260930_lesson_task_capability_enable_guard.sql": ["lesson_task_catalog_capability_guard", "validate_lesson_task_catalog_capability", "server_verified_move"]
+    "20260930_lesson_task_capability_enable_guard.sql": ["lesson_task_catalog_capability_guard", "validate_lesson_task_catalog_capability", "server_verified_move"],
+    "20261001_interactive_lesson_wave_expansion.sql": ["35", "Guided practice", "Phase B lesson task wave is incomplete", "Phase B verified capability count is incomplete"]
   };
   for (const entry of runner.migrationChain) {
     const source = fs.readFileSync(path.join(root, "supabase", "migrations", entry.name), "utf8");
@@ -184,7 +185,7 @@ function testVerifierShape() {
     for (let index = 0; index < spec.checks.length; index += 1) assert(spec.sql.includes(`'c${index}'`), `${entry.name} missing c${index}`);
     for (const identifier of requiredEvidence[entry.name]) {
       assert(source.includes(identifier), `${entry.name} does not define expected identifier ${identifier}`);
-      assert(spec.sql.includes(identifier) || entry.name === "20260929_interactive_lesson_wave_opening.sql", `${entry.name} verifier does not inspect ${identifier}`);
+      assert(spec.sql.includes(identifier) || ["20260929_interactive_lesson_wave_opening.sql", "20261001_interactive_lesson_wave_expansion.sql"].includes(entry.name), `${entry.name} verifier does not inspect ${identifier}`);
     }
     assert.equal(/supabase\s+(?:db\s+)?(?:push|migration\s+up|migration\s+repair)/i.test(source), false, `${entry.name} contains forbidden migration workflow`);
     assert.equal(/(?:create\s+(?:or\s+replace\s+)?(?:table|function|trigger)|insert\s+into|update\s+private\.)/i.test(source), true, `${entry.name} has no database object definition or data transition`);
@@ -236,15 +237,15 @@ function stateArray(remote) { return runner.migrationChain.map((entry) => remote
 function testRemoteStateMachine() {
   const absent = executeFresh(new FakeRemote());
   assert(stateArray(absent).every((value) => value === "present"));
-  assert.equal(absent.operations.length, 5);
+  assert.equal(absent.operations.length, runner.migrationChain.length);
   const present = executeFresh(new FakeRemote(Object.fromEntries(runner.migrationChain.map((entry) => [entry.name, "present"]))));
   assert.equal(present.operations.length, 0);
   const prefix = new FakeRemote({ [runner.migrationChain[0].name]: "present", [runner.migrationChain[1].name]: "present" });
   executeFresh(prefix);
-  assert.equal(prefix.operations.length, 3, "first-present/rest-absent did not apply only the suffix");
+  assert.equal(prefix.operations.length, runner.migrationChain.length - 2, "first-present/rest-absent did not apply only the suffix");
   const arbitraryPrefix = new FakeRemote({ [runner.migrationChain[3].name]: "present" });
   executeFresh(arbitraryPrefix);
-  assert.equal(arbitraryPrefix.operations.length, 4, "an out-of-order present contract did not fill only the missing dependency chain");
+  assert.equal(arbitraryPrefix.operations.length, runner.migrationChain.length - 1, "an out-of-order present contract did not fill only the missing dependency chain");
   for (const partialName of [runner.migrationChain[0].name, runner.migrationChain[2].name]) {
     const partial = new FakeRemote({ [partialName]: "partial" });
     assert.throws(() => executeFresh(partial), /unsafe|dependency|assert/i, `${partialName} partial state was not fail-closed`);

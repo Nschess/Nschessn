@@ -242,7 +242,7 @@ function runAssignmentIds(argv = []) {
     index += 1;
   }
   const unique = [...new Set(ids)];
-  if (unique.length === 0 || unique.length > 12 || unique.length !== ids.length) fail("run-ledger verification requires one to twelve unique assignment UUIDs.");
+  if (unique.length === 0 || unique.length > 68 || unique.length !== ids.length) fail("run-ledger verification requires one to sixty-eight unique assignment UUIDs.");
   return unique;
 }
 
@@ -364,6 +364,17 @@ function querySpec(entry) {
       ) as nscheck;`, checks
     };
   }
+  if (entry.name === "20261001_interactive_lesson_wave_expansion.sql") {
+    return {
+      sql: `select jsonb_build_object(
+        'present', exists (select 1 from private.lesson_task_catalog where public_theme = 'Guided practice' and enabled),
+        'c0', (select count(*) from private.lesson_task_catalog where public_theme = 'Guided practice' and task_version = 1 and task_mode = 'move_sequence' and enabled and reward_xp = 50) = 35,
+        'c1', (select count(*) from private.lesson_verification_capabilities where verification_mode = 'server_verified_move' and task_version = 1 and enabled) = 47,
+        'c2', not exists (select 1 from private.lesson_task_catalog where public_theme = 'Guided practice' and reward_xp <> 50),
+        'c3', not exists (select 1 from private.lesson_verification_capabilities capability where capability.verification_mode = 'server_verified_move' and capability.enabled and not exists (select 1 from private.lesson_task_catalog task where task.lesson_id = capability.lesson_id and task.task_version = capability.task_version and task.task_mode = 'move_sequence' and task.enabled))
+      ) as nscheck;`, checks
+    };
+  }
   return null;
 }
 
@@ -400,6 +411,12 @@ function absenceSpec(entry) {
     return { checks, sql: `select jsonb_build_object(
       'absent', not exists (select 1 from pg_trigger where tgrelid = 'private.lesson_task_catalog'::regclass and tgname = 'lesson_task_catalog_capability_guard')
         and to_regprocedure('private.validate_lesson_task_catalog_capability()') is null
+      ) as nscheck;` };
+  }
+  if (entry.name === "20261001_interactive_lesson_wave_expansion.sql") {
+    return { checks, sql: `select jsonb_build_object(
+      'absent', not exists (select 1 from private.lesson_task_catalog where public_theme = 'Guided practice')
+        and (select count(*) from private.lesson_verification_capabilities where verification_mode = 'server_verified_move' and enabled) = 12
     ) as nscheck;` };
   }
   return null;
@@ -411,7 +428,7 @@ const finalAssertions = [
   { assertionId: "final.private-relations.browser-denied", contract: "private capability/task/assignment relations denied to browser roles", object: "private.lesson_verification_capabilities/private.lesson_task_catalog/private.lesson_task_assignments" },
   { assertionId: "final.private-settlement.browser-denied", contract: "private verified settlement helper denied to browser roles", object: "private.settle_verified_lesson_task(uuid, uuid)" },
   { assertionId: "final.private-relations.rls-enabled", contract: "private capability/task/assignment relations have RLS enabled", object: "private.lesson_verification_capabilities/private.lesson_task_catalog/private.lesson_task_assignments" },
-  { assertionId: "final.capabilities.twelve-enabled", contract: "all twelve verified lessons sanitized and server-completable", object: "private.lesson_verification_capabilities/private.lesson_task_catalog" },
+  { assertionId: "final.capabilities.forty-seven-enabled", contract: "all forty-seven verified lessons sanitized and server-completable", object: "private.lesson_verification_capabilities/private.lesson_task_catalog" },
   { assertionId: "final.integrity.capability-task", contract: "referential-integrity contract", object: "private lesson capability/task guards" },
   { assertionId: "final.generic-settlement.blocked", contract: "generic settlement rejects server-verified lesson completion", object: "public.settle_player_progression(text, text, text, boolean, integer)" },
   { assertionId: "final.assignment.invariants", contract: "assignment completion/reward and attempt invariants", object: "private.lesson_task_assignments CHECK constraints" },
@@ -428,7 +445,7 @@ const finalSpec = {
     'c2', not has_table_privilege('anon', 'private.lesson_verification_capabilities', 'select') and not has_table_privilege('authenticated', 'private.lesson_verification_capabilities', 'select') and not has_table_privilege('anon', 'private.lesson_task_catalog', 'select') and not has_table_privilege('authenticated', 'private.lesson_task_catalog', 'select') and not has_table_privilege('anon', 'private.lesson_task_assignments', 'select') and not has_table_privilege('authenticated', 'private.lesson_task_assignments', 'select'),
     'c3', not has_function_privilege('anon', 'private.settle_verified_lesson_task(uuid,uuid)', 'execute') and not has_function_privilege('authenticated', 'private.settle_verified_lesson_task(uuid,uuid)', 'execute'),
     'c4', coalesce((select relrowsecurity from pg_class where oid = 'private.lesson_verification_capabilities'::regclass), false) and coalesce((select relrowsecurity from pg_class where oid = 'private.lesson_task_catalog'::regclass), false) and coalesce((select relrowsecurity from pg_class where oid = 'private.lesson_task_assignments'::regclass), false),
-    'c5', (select count(*) from private.lesson_verification_capabilities where verification_mode = 'server_verified_move' and enabled) = 12,
+    'c5', (select count(*) from private.lesson_verification_capabilities where verification_mode = 'server_verified_move' and enabled) = 47,
     'c6', exists (select 1 from pg_constraint where conrelid = 'private.lesson_verification_capabilities'::regclass and conname = 'lesson_verification_capabilities_task_version_fk') and exists (select 1 from pg_trigger where tgrelid = 'private.lesson_task_catalog'::regclass and tgname = 'lesson_task_catalog_capability_guard' and not tgenabled = 'D') and not exists (select 1 from private.lesson_verification_capabilities capability where capability.verification_mode = 'server_verified_move' and capability.enabled and not exists (select 1 from private.lesson_task_catalog task where task.lesson_id = capability.lesson_id and task.task_version = capability.task_version and task.task_mode = 'move_sequence' and task.enabled)),
     'c7', to_regprocedure('public.settle_player_progression(text,text,text,boolean,integer)') is not null and not has_function_privilege('anon', 'public.settle_player_progression(text,text,text,boolean,integer)', 'execute') and position('server_verified_move' in pg_get_functiondef(to_regprocedure('public.settle_player_progression(text,text,text,boolean,integer)'))) > 0 and position('lesson_verification_capabilities' in pg_get_functiondef(to_regprocedure('public.settle_player_progression(text,text,text,boolean,integer)'))) > 0 and position('Lesson completion must be verified by its interactive task' in pg_get_functiondef(to_regprocedure('public.settle_player_progression(text,text,text,boolean,integer)'))) > 0,
     'c8', exists (select 1 from pg_constraint where conrelid = 'private.lesson_task_assignments'::regclass and contype = 'c' and lower(pg_get_constraintdef(oid)) like '%state = ''completed''%' and lower(pg_get_constraintdef(oid)) like '%rewarded_at%') and exists (select 1 from pg_constraint where conrelid = 'private.lesson_task_assignments'::regclass and contype = 'c' and lower(pg_get_constraintdef(oid)) like '%state = ''completed''%' and lower(pg_get_constraintdef(oid)) like '%completed_at%') and exists (select 1 from pg_constraint where conrelid = 'private.lesson_task_assignments'::regclass and contype = 'c' and lower(pg_get_constraintdef(oid)) like '%wrong_attempts <= attempts%') and exists (select 1 from pg_constraint where conrelid = 'private.lesson_task_assignments'::regclass and contype = 'c' and lower(pg_get_constraintdef(oid)) like '%wrong_attempts >= 0%') and exists (select 1 from pg_constraint where conrelid = 'private.lesson_task_assignments'::regclass and contype = 'c' and lower(pg_get_constraintdef(oid)) like '%attempts >= 0%'),

@@ -13,6 +13,7 @@ const { chromium } = require("playwright");
 const { assertApprovedE2EProject } = require("./e2e-config.cjs");
 const { loadPublicEnvironment, requiredConfiguration } = require("./test-environment.cjs");
 const { startE2EServer } = require("./e2e-local-server.cjs");
+const { fixturePilots } = require("./lesson-task-fixtures.cjs");
 
 const execute = process.argv.includes("--execute");
 const required = process.argv.includes("--required");
@@ -31,20 +32,13 @@ function assertCondition(condition, name, detail = "") {
   if (condition) pass(name, detail); else fail(name, detail);
 }
 
-const pilots = {
-  setup: { title: "Set Up The Kingdom", wrong: ["e2", "e3"], moves: [["e2", "e4"], ["g1", "f3"], ["f1", "c4"]] },
-  castle: { title: "Castle The King", wrong: ["e1", "f2"], moves: [["e1", "g1"], ["f1", "e1"], ["g1", "g2"]] },
-  mate: { title: "Finish With Checkmate", wrong: ["f1", "f2"], moves: [["f1", "f8"]] },
-  pawn: { title: "Pawn = Rookie Soldier", wrong: ["e2", "e3"], moves: [["e2", "e4"]] },
-  "beginner-quest-center-spark": { title: "Center Spark", wrong: ["e2", "e3"], moves: [["e2", "e4"], ["g1", "f3"], ["f1", "c4"]] },
-  "beginner-quest-queen-pawn-path": { title: "Queen Pawn Path", wrong: ["d2", "d3"], moves: [["d2", "d4"], ["g1", "f3"], ["c1", "f4"]] },
-  "beginner-quest-two-knights": { title: "Two Knights Wake Up", wrong: ["b1", "a3"], moves: [["e2", "e4"], ["b1", "c3"], ["g1", "f3"]] },
-  "beginner-quest-space-builder": { title: "Space Builder", wrong: ["d2", "d3"], moves: [["d2", "d4"], ["c2", "c4"], ["b1", "c3"]] },
-  "beginner-quest-quiet-castle-plan": { title: "Quiet Castle Plan", wrong: ["e2", "e4"], moves: [["e2", "e3"], ["f1", "e2"], ["g1", "f3"]] },
-  "beginner-quest-fianchetto-door": { title: "Dragon Door Bishop", wrong: ["g2", "g4"], moves: [["g2", "g3"], ["f1", "g2"], ["g1", "f3"]] },
-  "beginner-quest-english-step": { title: "English First Step", wrong: ["c2", "c3"], moves: [["c2", "c4"], ["b1", "c3"], ["g1", "f3"]] },
-  "beginner-quest-knight-before-queen": { title: "Knight Before Queen", wrong: ["b1", "a3"], moves: [["b1", "c3"], ["e2", "e4"], ["g1", "f3"]] }
-};
+const pilots = Object.fromEntries(Object.entries(fixturePilots(path.resolve(__dirname, ".."))).map(([id, pilot]) => [id, {
+  ...pilot,
+  moves: pilot.moves.map((uci) => [uci.slice(0, 2), uci.slice(2, 4)])
+}]));
+// Live browser coverage stays representative; the run-scoped RPC harness
+// exercises every promoted fixture directly without requiring a long UI tour.
+const browserLessonIds = ["setup", "rook", "beginner-quest-big-center", "beginner-quest-final-beginner-flow"];
 
 function projection(task) {
   const value = task || {};
@@ -219,7 +213,7 @@ async function run() {
     await login(page, configuration.primaryEmail, configuration.primaryPassword, "Account A");
 
     const taskByLesson = {};
-    for (const lessonId of Object.keys(pilots)) {
+    for (const lessonId of browserLessonIds) {
       traffic.length = 0;
       const taskResponse = await openLesson(page, traffic, lessonId);
       taskByLesson[lessonId] = taskResponse;

@@ -14,25 +14,13 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 const { assertApprovedE2EProject } = require("./e2e-config.cjs");
 const { EnvironmentBlockedError, loadPublicEnvironment, requiredConfiguration } = require("./test-environment.cjs");
+const { fixturePilots } = require("./lesson-task-fixtures.cjs");
 
 const execute = process.argv.includes("--execute");
 const required = process.argv.includes("--required");
 let failures = 0;
 
-const pilots = {
-  setup: { moves: ["e2e4", "g1f3", "f1c4"], malformed: "bad", illegal: "e2e5", wrong: "e2e3" },
-  castle: { moves: ["e1g1", "f1e1", "g1g2"] },
-  mate: { moves: ["f1f8"] },
-  pawn: { moves: ["e2e4"] },
-  "beginner-quest-center-spark": { moves: ["e2e4", "g1f3", "f1c4"] },
-  "beginner-quest-queen-pawn-path": { moves: ["d2d4", "g1f3", "c1f4"] },
-  "beginner-quest-two-knights": { moves: ["e2e4", "b1c3", "g1f3"] },
-  "beginner-quest-space-builder": { moves: ["d2d4", "c2c4", "b1c3"] },
-  "beginner-quest-quiet-castle-plan": { moves: ["e2e3", "f1e2", "g1f3"] },
-  "beginner-quest-fianchetto-door": { moves: ["g2g3", "f1g2", "g1f3"] },
-  "beginner-quest-english-step": { moves: ["c2c4", "b1c3", "g1f3"] },
-  "beginner-quest-knight-before-queen": { moves: ["b1c3", "e2e4", "g1f3"] }
-};
+const pilots = fixturePilots(path.resolve(__dirname, ".."));
 
 const verifiedLessonIds = Object.keys(pilots);
 
@@ -359,7 +347,8 @@ async function verifyGenericLegacyPath(target, anonKey, actor) {
   // Keep the generic compatibility probe on known practice-only lessons.
   // Pawn and every later promoted capability must fail closed through the
   // verified task adapter instead of being used as a legacy fallback.
-  const candidate = ["rook", "bishop", "knight", "queen", "king", "capture", "check", "en-passant", "promotion", "opening", "fork", "pin", "skewer", "discovered"]
+  const candidate = ["bishop", "king", "check", "fork", "pin", "skewer", "beginner-quest-bishop-trail", "beginner-quest-knight-hop", "beginner-quest-skewer-mini"]
+    .filter((lessonId) => !verifiedLessonIds.includes(lessonId))
     .find((lessonId) => !completed.has(lessonId));
   if (!candidate) {
     skip("generic lesson_completed temporary Slice 1 path", "all safe non-pilot fixture lessons are already canonically complete");

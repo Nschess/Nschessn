@@ -11,6 +11,7 @@ const assert = require("assert");
 
 const root = path.resolve(__dirname, "..");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const { loadVerifiedLessonFixtures } = require("./lesson-task-fixtures.cjs");
 
 function section(startNeedle, endNeedle) {
   const start = app.indexOf(startNeedle);
@@ -35,17 +36,7 @@ assert(!provider.includes("p_event"), "client must not submit an event key");
 assert(!provider.includes("p_solution"), "client must not submit the private solution");
 
 const pilot = section('const authenticatedLessonPilotIds', 'let streak =');
-for (const pilotId of [
-  "setup", "castle", "mate", "pawn",
-  "beginner-quest-center-spark",
-  "beginner-quest-queen-pawn-path",
-  "beginner-quest-two-knights",
-  "beginner-quest-space-builder",
-  "beginner-quest-quiet-castle-plan",
-  "beginner-quest-fianchetto-door",
-  "beginner-quest-english-step",
-  "beginner-quest-knight-before-queen"
-]) {
+for (const pilotId of loadVerifiedLessonFixtures(root).keys()) {
   assert(pilot.includes(`"${pilotId}"`), `authenticated verifier set must include ${pilotId}`);
 }
 const responseNormalizer = section('function normalizeLessonTaskResponse', 'function invalidateLessonTaskRuntime');

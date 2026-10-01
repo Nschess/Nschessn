@@ -5314,6 +5314,7 @@
     // other lessons and for offline practice, but it cannot settle a pilot.
     const authenticatedLessonPilotIds = new Set([
       "setup", "castle", "mate", "pawn",
+      "rook", "knight", "queen", "capture", "en-passant", "promotion", "opening", "discovered",
       "beginner-quest-center-spark",
       "beginner-quest-queen-pawn-path",
       "beginner-quest-two-knights",
@@ -5321,7 +5322,34 @@
       "beginner-quest-quiet-castle-plan",
       "beginner-quest-fianchetto-door",
       "beginner-quest-english-step",
-      "beginner-quest-knight-before-queen"
+      "beginner-quest-knight-before-queen",
+      "beginner-quest-big-center",
+      "beginner-quest-bishop-lane",
+      "beginner-quest-pawn-march",
+      "beginner-quest-queen-pawn-march",
+      "beginner-quest-rook-lift",
+      "beginner-quest-rook-patrol",
+      "beginner-quest-queen-line",
+      "beginner-quest-queen-diagonal",
+      "beginner-quest-defend-knight",
+      "beginner-quest-queen-escape",
+      "beginner-quest-rook-swing",
+      "beginner-quest-pawn-shield",
+      "beginner-quest-center-protect",
+      "beginner-quest-castle-shelter",
+      "beginner-quest-clear-back-rank",
+      "beginner-quest-safe-capture-scan",
+      "beginner-quest-knight-fork-mini",
+      "beginner-quest-pin-mini",
+      "beginner-quest-discovered-mini",
+      "beginner-quest-double-attack-mini",
+      "beginner-quest-back-rank-door",
+      "beginner-quest-rook-box",
+      "beginner-quest-passed-pawn",
+      "beginner-quest-promotion-choice",
+      "beginner-quest-capture-attacker",
+      "beginner-quest-create-luft",
+      "beginner-quest-final-beginner-flow"
     ]);
     let lessonTaskRuntime = null;
     let lessonTaskHydrationPromise = null;

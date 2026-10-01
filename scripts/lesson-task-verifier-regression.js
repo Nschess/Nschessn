@@ -7,6 +7,7 @@ const root = path.resolve(__dirname, "..");
 const migration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260925_interactive_lesson_task_foundation.sql"), "utf8");
 const phaseAMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260926_interactive_lesson_capabilities_pawn.sql"), "utf8");
 const waveMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260929_interactive_lesson_wave_opening.sql"), "utf8");
+const expansionMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20261001_interactive_lesson_wave_expansion.sql"), "utf8");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 
 function taskRows(source) {
@@ -27,6 +28,11 @@ function taskRows(source) {
 }
 
 function clientLesson(id) {
+  if (id.startsWith("beginner-quest-")) {
+    const seedId = id.slice("beginner-quest-".length);
+    assert(app.includes(`["${seedId}"`), `could not locate client lesson seed ${seedId}`);
+    return app;
+  }
   const start = app.indexOf(`{ id: "${id}"`);
   const end = app.indexOf(" },", start);
   assert(start >= 0 && end > start, `could not locate client lesson ${id}`);
@@ -96,7 +102,9 @@ assert.deepEqual(pawnTasks.map((task) => task.lessonId), ["pawn"]);
 assert.equal(pawnTasks.length, 1);
 const waveTasks = taskRows(waveMigration);
 assert.equal(waveTasks.length, 8, "next opening wave must contain eight task fixtures");
-tasks.push(...pawnTasks);
+const expansionTasks = taskRows(expansionMigration);
+assert.equal(expansionTasks.length, 35, "Phase B wave must contain 35 task fixtures");
+tasks.push(...pawnTasks, ...waveTasks, ...expansionTasks);
 
   const expectedLegacyObjectives = {
     setup: { fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR", moves: ["e2e4", "g1f3", "f1c4"] },
@@ -109,9 +117,11 @@ tasks.push(...pawnTasks);
     const lesson = clientLesson(task.lessonId);
     const expected = expectedLegacyObjectives[task.lessonId];
     assert.equal(task.mode, "move_sequence", `${task.lessonId} uses the pilot move mode`);
-    assert.match(lesson, new RegExp(`fen: "${expected.fen}"`), `${task.lessonId} preserves its existing FEN`);
-    for (const move of expected.moves) {
-      assert(task.line.includes(move), `${task.lessonId} preserves existing guided move ${move}`);
+    if (expected) {
+      assert.match(lesson, new RegExp(`fen: "${expected.fen}"`), `${task.lessonId} preserves its existing FEN`);
+      for (const move of expected.moves) {
+        assert(task.line.includes(move), `${task.lessonId} preserves existing guided move ${move}`);
+      }
     }
 
     const game = new Chess(task.fen);
@@ -144,17 +154,19 @@ tasks.push(...pawnTasks);
     "beginner-quest-english-step": ["c2c4", "b8c6", "b1c3", "a8b8", "g1f3"],
     "beginner-quest-knight-before-queen": ["b1c3", "b8c6", "e2e4", "a8b8", "g1f3"]
   };
-  for (const task of waveTasks) {
-    assert.deepEqual(task.line, expectedWave[task.lessonId], `${task.lessonId} uses the engine-validated shared line`);
-    assert.equal(task.fen, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+  for (const task of [...waveTasks, ...expansionTasks]) {
+    if (waveTasks.includes(task)) {
+      assert.deepEqual(task.line, expectedWave[task.lessonId], `${task.lessonId} uses the engine-validated shared line`);
+      assert.equal(task.fen, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    }
     assert.equal(task.playerSide, "w");
     assert.equal(task.mode, "move_sequence");
     const game = new Chess(task.fen);
-    for (const uci of task.line) {
+    for (const [index, uci] of task.line.entries()) {
       const move = game.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
       assert(move, `${task.lessonId} accepts ${uci}`);
+      assert(!game.isGameOver() || index === task.line.length - 1, `${task.lessonId} does not terminate before its final learner move`);
     }
-    assert.equal(game.isGameOver(), false, `${task.lessonId} does not continue after a terminal position`);
   }
 
   // The legacy mate lesson declares a visual follow-up (f8-a8), but its own
@@ -214,7 +226,7 @@ tasks.push(...pawnTasks);
   console.log("PASS mate fixture ends in checkmate after its existing guided move");
   console.log("PASS the legacy post-mate follow-up is explicitly recognized as unreachable and is not promoted");
   console.log("PASS modeled malformed, illegal, wrong, stale, foreign, completed, and exact-once transitions match the verifier contract");
-  console.log("PASS next opening wave SQL fixtures exactly match the engine-validated production lesson sequences");
+  console.log("PASS opening and Phase B SQL fixtures are legal, engine-replayable, and server-verifier compatible");
 }
 
 main().catch((error) => {

@@ -57,6 +57,11 @@ const migrationChain = [
     name: "20260930_lesson_task_capability_enable_guard.sql",
     sha256: "0fe4241ecdbfcdb40e76cf43fd679250cc5083e4d0c46c2e8891acb8a6466269",
     expectations: ["reciprocal task/capability guard", "disable/delete protection", "safe trigger search_path", "task guard privilege boundary"]
+  },
+  {
+    name: "20261001_interactive_lesson_wave_expansion.sql",
+    sha256: "56ded9215ccd79a75b7afec294ca50403b09d4e9714606a0140f4f6d0ea4aa79",
+    expectations: ["thirty-five engine-validated task fixtures", "verified capability promotion", "fixed 50 XP", "Phase B count guard"]
   }
 ];
 
@@ -64,7 +69,7 @@ const finalExpectations = [
   "anon denied task RPC",
   "authenticated task RPC allowed",
   "private capability/task/assignment relations denied to browser roles",
-  "all twelve verified lessons sanitized and server-completable",
+  "all forty-seven verified lessons sanitized and server-completable",
   "adversarial malformed/illegal/wrong/stale/foreign/unsupported requests rejected",
   "concurrent first hydration and final submission are exact-once",
   "referential-integrity attacks cannot leave invalid state",
@@ -77,7 +82,7 @@ const finalSqlExpectations = [
   "private capability/task/assignment relations denied to browser roles",
   "private verified settlement helper denied to browser roles",
   "private capability/task/assignment relations have RLS enabled",
-  "all twelve verified lessons sanitized and server-completable",
+  "all forty-seven verified lessons sanitized and server-completable",
   "referential-integrity contract",
   "generic settlement rejects server-verified lesson completion",
   "assignment completion/reward and attempt invariants",
@@ -110,6 +115,8 @@ const syntaxChecks = [
   "scripts/lesson-task-security-run-scoped.cjs",
   "scripts/lesson-task-browser-e2e.cjs",
   "scripts/lesson-task-fresh-fixture-browser-e2e.cjs",
+  "scripts/lesson-task-fixture-data.cjs",
+  "scripts/lesson-task-fixtures.cjs",
   "scripts/lesson-acceptance-sql.cjs",
   "scripts/lesson-acceptance-dry-run.cjs",
   "scripts/lesson-acceptance-runner.cjs"
@@ -332,7 +339,7 @@ function assertMigrationSequence(entries = migrationChain) {
   const actual = entries.map((entry) => typeof entry === "string" ? entry : entry.name);
   const expected = migrationChain.map((entry) => entry.name);
   if (JSON.stringify(actual) !== JSON.stringify(expected)) fail(`Migration order must be exactly ${expected.join(" -> ")}`);
-  if (actual.some((name) => !/^202609(?:26|27|28|29|30)_/.test(name))) fail("Only the reviewed 20260926-20260930 chain may be executed.");
+  if (actual.some((name) => !/^202609(?:26|27|28|29|30)_|^20261001_/.test(name))) fail("Only the reviewed Interactive Lesson capability chain may be executed.");
   if (!actual.includes("20260930_lesson_task_capability_enable_guard.sql")) fail("20260930 is mandatory; earlier capability migrations cannot be accepted without the reciprocal guard.");
   return true;
 }
@@ -635,7 +642,7 @@ async function remoteAcceptance(state) {
     error.securityDiagnostics = security.diagnostics;
     throw error;
   }
-  addPhase(state, "security.live", "PASS", "all twelve verified lessons and adversarial RPC checks completed");
+  addPhase(state, "security.live", "PASS", "all forty-seven verified lessons and adversarial RPC checks completed");
   const privateLedgerEvidence = security.diagnostics?.safeTail?.some((line) => /^PASS\s+private run-scoped ledger exact-once proof\b/i.test(line));
   if (!privateLedgerEvidence) {
     addPhase(state, "security.private-ledger", "BLOCKED", "security child completed without an observable run-scoped private ledger proof");

@@ -14,6 +14,9 @@ const correctionMigration = fs.readFileSync(path.join(root, "supabase", "migrati
 const hardeningMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260928_lesson_capability_task_fk.sql"), "utf8");
 const waveMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260929_interactive_lesson_wave_opening.sql"), "utf8");
 const reciprocalGuardMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260930_lesson_task_capability_enable_guard.sql"), "utf8");
+const expansionMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20261001_interactive_lesson_wave_expansion.sql"), "utf8");
+const { loadVerifiedLessonFixtures, } = require("./lesson-task-fixtures.cjs");
+const { validateCatalog } = require("./lesson-task-fixture-data.cjs");
 
 function supportedIdsFromClient() {
   const core = app.match(/const beginnerTutorialLessons = \[([\s\S]*?)\r?\n\s*\];\r?\n\s*function expandCoreBeginnerTutorialMoves/);
@@ -45,6 +48,7 @@ const capabilityRows = valuesBetween(
   /\('([^']+)',\s*'(server_verified_move|practice_only)',\s*(null|\d+)\)/g
 ).map((match) => ({ id: match[1], mode: match[2], version: match[3] === "null" ? null : Number(match[3]) }));
 const capabilities = new Map(capabilityRows.map((row) => [row.id, row]));
+const expansionIds = [...loadVerifiedLessonFixtures(root).keys()].filter((id) => !["setup", "castle", "mate", "pawn", "beginner-quest-center-spark", "beginner-quest-queen-pawn-path", "beginner-quest-two-knights", "beginner-quest-space-builder", "beginner-quest-quiet-castle-plan", "beginner-quest-fianchetto-door", "beginner-quest-english-step", "beginner-quest-knight-before-queen"].includes(id));
 
 assert.equal(clientIds.length, 68, "client catalog must contain 68 lessons");
 assert.equal(identityRows.length, 68, "server identity catalog must contain 68 lessons");
@@ -123,6 +127,15 @@ for (const id of nextWaveIds) {
 }
 assert.match(waveMigration, /array\['e2e4', 'b8c6', 'g1f3', 'a8b8', 'f1c4'\]/);
 assert.match(waveMigration, /reward_xp = excluded\.reward_xp/);
+assert.equal(expansionIds.length, 35, "Phase B must promote exactly the 35 remaining engine-ready fixtures");
+assert.match(expansionMigration, /insert into private\.lesson_task_catalog/);
+assert.match(expansionMigration, /update private\.lesson_verification_capabilities/);
+for (const id of expansionIds) {
+  assert.match(expansionMigration, new RegExp(`'${id}',1,'move_sequence'`), `${id} must have a Phase B task fixture`);
+  assert.match(expansionMigration, new RegExp(`'${id}'`), `${id} must be promoted by Phase B`);
+}
+assert.match(expansionMigration, /Phase B lesson task wave is incomplete/);
+assert.match(expansionMigration, /Phase B verified capability count is incomplete/);
 
 const pilotBlock = app.slice(app.indexOf("const authenticatedLessonPilotIds"), app.indexOf("let streak =", app.indexOf("const authenticatedLessonPilotIds")));
 for (const pilotId of [
@@ -136,6 +149,7 @@ for (const pilotId of [
   "beginner-quest-english-step",
   "beginner-quest-knight-before-queen"
 ]) assert.match(pilotBlock, new RegExp(`"${pilotId}"`), `${pilotId} must use the shared authenticated task adapter`);
+for (const pilotId of expansionIds) assert.match(pilotBlock, new RegExp(`"${pilotId}"`), `${pilotId} must use the shared authenticated task adapter`);
 const genericCompletion = app.slice(app.indexOf("function completeTutorialQuiz"), app.indexOf("function renderTutorialQuiz"));
 assert.match(genericCompletion, /if \(isAuthenticatedLessonPilot\(lesson\?\.id\)\)/);
 assert.match(genericCompletion, /settlePlayerProgression\(`lesson:\$\{lesson\.id\}:completed`/);
@@ -149,13 +163,19 @@ assert.match(foundationMigration, /prior_completion[\s\S]*case when prior_comple
 
 (async () => {
   const { Chess } = await import(pathToFileURL(path.join(root, "assets", "vendor", "chess.js-1.0.0.mjs")).href);
+  const validated = await validateCatalog(root);
+  const ready = new Map(validated.results.filter((result) => result.status === "READY").map((result) => [result.id, result]));
+  for (const id of expansionIds) {
+    assert.equal(ready.get(id)?.status, "READY", `${id} must remain engine-ready`);
+    assert.deepEqual(loadVerifiedLessonFixtures(root).get(id).solutionUci, ready.get(id).sequence, `${id} SQL line must match the engine replay`);
+  }
   const game = new Chess("8/8/8/8/8/8/4P3/4K2k w - - 0 1");
   const move = game.move({ from: "e2", to: "e4" });
   assert(move, "pawn e2-e4 must be legal");
   assert.equal(game.turn(), "b", "pawn fixture must hand the turn to Black");
   assert.equal(game.isCheck(), false, "pawn fixture must not leave an illegal check state");
   console.log("PASS 68 lesson IDs and exact capability registry agreement");
-  console.log("PASS setup/castle/mate/pawn are server_verified_move; remaining 64 are practice_only");
+  console.log("PASS accepted pilots plus 35 Phase B fixtures are server_verified_move; 21 unsuitable definitions remain practice_only");
   console.log("PASS browser roles cannot modify capability registry");
   console.log("PASS pawn fixture e2-e4 is legal and server-owned solution data is not returned");
   console.log("PASS pawn remains outside generic settlement while legacy 64 remain compatible");
@@ -163,5 +183,5 @@ assert.match(foundationMigration, /prior_completion[\s\S]*case when prior_comple
   console.log("PASS generic settlement remains available for practice_only legacy lessons");
   console.log("PASS server-verified capability task versions are protected by a composite task-catalog foreign key");
   console.log("PASS verified capabilities cannot be left enabled while their task is disabled, deleted, or incompatible");
-  console.log("PASS next opening wave contains eight engine-validated shared task fixtures");
+  console.log("PASS Phase B contains 35 engine-validated shared task fixtures and exact capability promotion");
 })().catch((error) => { console.error(error.stack || error); process.exitCode = 1; });
