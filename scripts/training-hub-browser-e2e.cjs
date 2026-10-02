@@ -99,8 +99,20 @@ async function waitForHub(page, expectedText) {
   // The Login route initializes authentication immediately; Home deliberately
   // defers it in the background for a faster anonymous first paint.
   await page.goto(`${baseUrl}/#top`, { waitUntil: "domcontentloaded" });
-  await page.locator('[href="#login"]').first().click();
+  const onboarding = page.locator("#firstVisitSetup");
+  if (await onboarding.isVisible().catch(() => false)) {
+    await page.locator("#firstVisitSetupSkip").click();
+    await onboarding.waitFor({ state: "hidden", timeout: 5000 });
+  }
+  // Navigate directly to the auth route.  A first-visit overlay can be
+  // created asynchronously after the Home shell paints and would otherwise
+  // intercept the synthetic profile-chip click.
+  await page.goto(`${baseUrl}/#login`, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(100);
+  if (await onboarding.isVisible().catch(() => false)) {
+    await page.locator("#firstVisitSetupSkip").click();
+    await onboarding.waitFor({ state: "hidden", timeout: 5000 });
+  }
   await page.goto(`${baseUrl}/#top`, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(250);
   const initialState = await page.evaluate(() => ({
@@ -140,6 +152,8 @@ async function assertLayout(page, viewport, label) {
       metrics: details,
       grid: getComputedStyle(document.getElementById("homeTrainingHubMetrics")).gridTemplateColumns,
       action: document.getElementById("homeSessionAction")?.getBoundingClientRect().toJSON(),
+      meta: document.getElementById("homeSessionMeta")?.textContent?.trim() || "",
+      reason: document.getElementById("homeSessionWhy")?.textContent?.trim() || "",
       duplicateHubCount: document.querySelectorAll("#homeTrainingHubMetrics").length,
       recommendationSurfaceCount: document.querySelectorAll("#homeSessionCard.training-hub").length,
       obsoleteRecommendationCount: document.querySelectorAll(".home-next-move, #homeNextAction, #homeNextReason, #homeRecommendations").length
@@ -156,6 +170,8 @@ async function assertLayout(page, viewport, label) {
     assert(metric.left >= -1 && metric.right <= geometry.viewport + 1, `${label}: metric exceeds viewport ${metric.text}`);
   }
   assert(geometry.action && geometry.action.width >= 43 && geometry.action.height >= 43, `${label}: primary action is below 44px ${JSON.stringify(geometry.action)}`);
+  assert.match(geometry.meta, /Focus:/, `${label}: canonical learning focus is not surfaced`);
+  assert.match(geometry.reason, /Why now:/, `${label}: recommendation explanation is not surfaced`);
   if (viewport.width <= 560) {
     const tops = geometry.metrics.map((metric) => Math.round(metric.top));
     assert.equal(new Set(tops).size, 4, `${label}: Hub metrics are not a readable single column`);
@@ -241,7 +257,7 @@ async function runPresentationAcceptance(browser) {
   const scenarioCases = [
     { name: "unfinished Daily", state: { account: account("daily", 1400), progression: progression() }, expectedAction: "Open Daily Puzzle", expectedHash: "#puzzles" },
     { name: "low accuracy", state: { account: account("accuracy", 1400), progression: progression({ dailyGoals: { puzzles: 3, puzzleTarget: 3 }, puzzleAttempts: 10, puzzleAccuracy: 69 }) }, expectedAction: "Train tactics", expectedHash: "#puzzles" },
-    { name: "next lesson", state: { account: account("lesson", 1400), progression: progression({ dailyGoals: { puzzles: 3, puzzleTarget: 3 }, completedLessons: [] }) }, expectedAction: "Open lesson", expectedHash: "#paths" },
+    { name: "next lesson", state: { account: account("lesson", 1400), progression: progression({ dailyGoals: { puzzles: 3, puzzleTarget: 3 }, completedLessons: [] }) }, expectedAction: "Open lesson", expectedHash: "#tutorial" },
     { name: "weekly target", state: { account: account("weekly", 1400), progression: progression({ dailyPuzzleCompleted: true, dailyGoals: { puzzles: 3, puzzleTarget: 3 }, completedLessons: supportedLessonIds, weekly: { xp: 119 } }) }, expectedAction: "Start a short session", expectedHash: "#puzzles" },
     { name: "neutral fallback", state: { account: account("fallback", 1400), progression: progression({ dailyPuzzleCompleted: true, dailyGoals: { puzzles: 3, puzzleTarget: 3 }, completedLessons: ["first-move", "board-map", "piece-moves", "check-safety", "capture-basics", "opening-principles", "tactics-intro", "endgame-basics", "castling", "en-passant", "promotion", "forks", "pins", "skewers", "discovered-attacks", "deflection", "removal-of-defender", "back-rank", "passed-pawns", "king-and-pawn", "rook-endings", "queen-endings", "bishop-vs-knight", "opposite-bishops", "pawn-structure", "space", "prophylaxis", "calculation", "candidate-moves", "blunder-check", "beginner-quest-board-vision", "beginner-quest-piece-value", "beginner-quest-safe-captures", "beginner-quest-center-control", "beginner-quest-develop-first", "beginner-quest-king-safety", "beginner-quest-open-files", "beginner-quest-seventh-rank", "beginner-quest-outposts", "beginner-quest-pawn-chains", "beginner-quest-isolated-pawn", "beginner-quest-doubled-pawns", "beginner-quest-passed-pawn", "beginner-quest-rook-activity", "beginner-quest-bishop-pair", "beginner-quest-knight-outpost", "beginner-quest-good-bad-bishop", "beginner-quest-opposite-bishops", "beginner-quest-queen-trade", "beginner-quest-king-activity", "beginner-quest-opposition", "beginner-quest-triangulation", "beginner-quest-zugzwang", "beginner-quest-lucena", "beginner-quest-philidor", "beginner-quest-tactical-motifs", "beginner-quest-forcing-moves", "beginner-quest-candidate-moves", "beginner-quest-calculation-tree", "beginner-quest-attacking-the-king", "beginner-quest-defensive-resource", "beginner-quest-time-management", "beginner-quest-practical-decisions", "beginner-quest-opening-plan", "beginner-quest-middlegame-plan", "beginner-quest-endgame-plan", "beginner-quest-review-habit"], weekly: { xp: 120 } }) }, expectedAction: "Play a game", expectedHash: "#play" }
   ];
@@ -259,6 +275,10 @@ async function runPresentationAcceptance(browser) {
       try {
         await waitForHub(page);
         assert.equal((await page.locator("#homeSessionAction").textContent()).trim(), scenario.expectedAction, `${scenario.name}: wrong primary action`);
+        if (scenario.name === "low accuracy") {
+          assert.match(await page.locator("#homeSessionMeta").textContent(), /Tactics & calculation/);
+          assert.match(await page.locator("#homeSessionCopy").textContent(), /accuracy/);
+        }
         await assertActionRoute(page, scenario.expectedHash, scenario.name);
       } finally { await context.close(); }
     }

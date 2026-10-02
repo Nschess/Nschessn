@@ -4921,7 +4921,12 @@
       }));
     }
     beginnerTutorialLessons.push(...buildBeginnerTutorialPack());
-    const supportedTrainingLessonOrder = Object.freeze(beginnerTutorialLessons.map((lesson) => ({ id: lesson.id, title: lesson.title })));
+    const supportedTrainingLessonOrder = Object.freeze(beginnerTutorialLessons.map((lesson) => ({
+      id: lesson.id,
+      title: lesson.title,
+      badge: lesson.badge || "",
+      text: lesson.text || ""
+    })));
     const supportedTrainingLessonIds = new Set(supportedTrainingLessonOrder.map((lesson) => lesson.id));
     const TRAINING_HUB_ACCURACY_THRESHOLD = 70;
     const TRAINING_HUB_WEEKLY_XP_TARGET = 120;
@@ -5661,6 +5666,39 @@
     // accepts only the canonical snapshot and authoritative profile rating;
     // it never mutates progression or consults browser-local counters.
     function getTrainingHubModel({ progression = null, profileRating = null } = {}) {
+      // Phase D keeps learning intelligence explainable and derived from the
+      // canonical snapshot only.  Task-attempt history is intentionally not
+      // guessed from browser state because it is private assignment data that
+      // the current progression RPC does not expose.
+      const skillDefinitions = [
+        { key: "foundations", label: "Board foundations", explanation: "Build a reliable board-and-piece habit." },
+        { key: "piece_activity", label: "Piece activity", explanation: "Improve pieces by using their natural routes." },
+        { key: "opening_principles", label: "Opening principles", explanation: "Control the center, develop, and make the king safer." },
+        { key: "king_safety", label: "King safety", explanation: "Recognize checks and make the king harder to attack." },
+        { key: "piece_safety", label: "Piece safety", explanation: "Spot loose pieces and answer threats before they cost material." },
+        { key: "tactics", label: "Tactics & calculation", explanation: "Practice forcing moves: checks, captures, and threats." },
+        { key: "pawn_play", label: "Pawn play", explanation: "Use pawn breaks, special moves, and promotion ideas with purpose." },
+        { key: "endgames", label: "Endgame foundations", explanation: "Activate the king and convert simple advantages." },
+        { key: "mating_patterns", label: "Mating patterns", explanation: "Learn how checks become a safe, forced finish." }
+      ];
+      const classifyLesson = (lesson) => {
+        const text = `${lesson?.id || ""} ${lesson?.title || ""} ${lesson?.badge || ""} ${lesson?.text || ""}`.toLowerCase();
+        if (/setup|board/.test(text)) return "foundations";
+        if (/fork|pin|skewer|discovered|double-attack|remove-defender|pressure-pin|queen-rook-team|route-map/.test(text)) return "tactics";
+        if (/mate|checkmate|back-rank/.test(text)) return "mating_patterns";
+        if (/endgame|opposition|passed-pawn|promotion-choice|rook-box|king-activity/.test(text)) return "endgames";
+        if (/pawn|en-passant|promotion/.test(text)) return "pawn_play";
+        if (/castle|king|\bcheck\b|save-the-king|create-luft|shelter/.test(text)) return "king_safety";
+        if (/defend|save-|safety|capture-attacker|block-line|capture/.test(text)) return "piece_safety";
+        if (/opening|center|develop|fianchetto|queen-pawn|space|castle/.test(text)) return "opening_principles";
+        if (/rook|bishop|knight|queen|piece/.test(text)) return "piece_activity";
+        return "foundations";
+      };
+      const lessonTaxonomy = supportedTrainingLessonOrder.map((lesson, index) => ({
+        ...lesson,
+        sequence: index + 1,
+        skill: classifyLesson(lesson)
+      }));
       const rating = Number(profileRating);
       const elo = Number.isFinite(rating) && rating > 0 ? Math.max(400, Math.round(rating)) : null;
       if (!progression || typeof progression !== "object") {
@@ -5674,6 +5712,11 @@
           elo,
           weeklyXp: 0,
           puzzleAccuracy: null,
+          focus: { key: "foundations", label: "Board foundations", state: "New", explanation: "Sign in to load canonical learning signals.", completed: 0, total: 0 },
+          mastery: [],
+          recentActivity: { label: "No recent canonical activity", kind: "none" },
+          ratingBand: elo === null ? "unrated" : elo < 800 ? "beginner" : elo < 1400 ? "developing" : elo < 1900 ? "club" : "advanced",
+          learningPath: { next: null, completed: 0, total: supportedTrainingLessonOrder.length },
           nextMilestone: { label: "Start your training plan", detail: "Sign in to unlock canonical progress." }
         };
       }
@@ -5687,18 +5730,64 @@
       const completedLessons = new Set((Array.isArray(progression.completedLessons) ? progression.completedLessons : [])
         .map(String)
         .filter((lessonId) => supportedTrainingLessonIds.has(lessonId)));
-      const nextLesson = supportedTrainingLessonOrder.find((lesson) => !completedLessons.has(lesson.id)) || null;
+      const completedBySkill = new Map(skillDefinitions.map((skill) => [skill.key, 0]));
+      const totalBySkill = new Map(skillDefinitions.map((skill) => [skill.key, 0]));
+      lessonTaxonomy.forEach((lesson) => {
+        totalBySkill.set(lesson.skill, (totalBySkill.get(lesson.skill) || 0) + 1);
+        if (completedLessons.has(lesson.id)) completedBySkill.set(lesson.skill, (completedBySkill.get(lesson.skill) || 0) + 1);
+      });
+      const mastery = skillDefinitions.map((skill) => {
+        const completed = completedBySkill.get(skill.key) || 0;
+        const total = totalBySkill.get(skill.key) || 0;
+        const state = skill.key === "tactics" && attempts > 0 && accuracy !== null && accuracy < TRAINING_HUB_ACCURACY_THRESHOLD
+          ? "Needs practice"
+          : completed === 0
+            ? "New"
+            : completed >= total
+              ? "Strong"
+              : weeklyXp > 0
+                ? "Improving"
+                : "Learning";
+        return { ...skill, completed, total, state, ratio: total ? completed / total : 0 };
+      });
+      const nextLesson = lessonTaxonomy.find((lesson) => !completedLessons.has(lesson.id)) || null;
+      const nextSkill = nextLesson ? mastery.find((skill) => skill.key === nextLesson.skill) : null;
+      const tacticsMastery = mastery.find((skill) => skill.key === "tactics");
+      const focusSkill = attempts > 0 && accuracy !== null && accuracy < TRAINING_HUB_ACCURACY_THRESHOLD
+        ? tacticsMastery
+        : nextSkill || mastery.find((skill) => skill.completed < skill.total) || mastery[0];
+      const recentActivity = weeklyXp > 0
+        ? { label: `${weeklyXp} XP earned this week`, kind: "weekly-xp" }
+        : attempts > 0
+          ? { label: `${attempts} verified puzzles attempted`, kind: "puzzle-attempts" }
+          : completedLessons.size > 0
+            ? { label: `${completedLessons.size} supported lesson${completedLessons.size === 1 ? "" : "s"} completed`, kind: "lesson-completions" }
+            : { label: "No recent canonical activity", kind: "none" };
+      const focus = focusSkill
+        ? {
+          key: focusSkill.key,
+          label: focusSkill.label,
+          state: focusSkill.state,
+          explanation: attempts > 0 && accuracy !== null && accuracy < TRAINING_HUB_ACCURACY_THRESHOLD
+            ? `Your verified puzzle accuracy is ${accuracy}%; a short tactics session is the clearest next step.`
+            : nextLesson
+              ? `${focusSkill.completed}/${focusSkill.total} supported lessons in this focus are complete.`
+              : focusSkill.explanation,
+          completed: focusSkill.completed,
+          total: focusSkill.total
+        }
+        : { key: "foundations", label: "Board foundations", state: "New", explanation: "Start with one verified activity.", completed: 0, total: 0 };
       let recommendation;
       if (puzzles < target && !Boolean(progression.dailyPuzzleCompleted)) {
         recommendation = { label: "Complete today's Daily Puzzle", reason: `${target - puzzles} verified puzzle${target - puzzles === 1 ? "" : "s"} left in today's goal.`, action: "Open Daily Puzzle", href: "#puzzles", homeAction: "daily-puzzle" };
       } else if (attempts > 0 && accuracy !== null && accuracy < TRAINING_HUB_ACCURACY_THRESHOLD) {
-        recommendation = { label: "Sharpen your tactics", reason: `Your server-settled puzzle accuracy is ${accuracy}%. Practice one focused pattern next.`, action: "Train tactics", href: "#puzzles", homeAction: "puzzle-plan", homePlan: "Tactics" };
+        recommendation = { label: "Sharpen your tactics", reason: focus.explanation, action: "Train tactics", href: "#puzzles", homeAction: "puzzle-plan", homePlan: "Tactics" };
       } else if (nextLesson) {
         const pilotLesson = typeof authenticatedLessonPilotIds !== "undefined"
           && authenticatedLessonPilotIds.has(nextLesson.id);
         recommendation = {
           label: `Continue ${nextLesson.title}`,
-          reason: "Your next supported lesson is ready in the guided path.",
+          reason: `Continue ${focus.label.toLowerCase()}: ${focus.completed}/${focus.total} supported lessons in this focus are complete.`,
           action: "Open lesson",
           href: pilotLesson ? "#tutorial" : "#paths",
           ...(pilotLesson ? { homeAction: "lesson-task", lessonId: nextLesson.id } : {})
@@ -5724,6 +5813,7 @@
                 ? { label: nextLevel[0], detail: `${nextLevel[1] - Math.max(0, Number(progression.xp) || 0)} XP to the next UI tier.` }
                 : { label: "Training rhythm established", detail: "Keep a steady weekly practice habit." };
             })();
+      const ratingBand = elo === null ? "unrated" : elo < 800 ? "beginner" : elo < 1400 ? "developing" : elo < 1900 ? "club" : "advanced";
       return {
         status: "ready",
         recommendation,
@@ -5734,6 +5824,15 @@
         elo,
         weeklyXp,
         puzzleAccuracy: accuracy,
+        focus,
+        mastery,
+        recentActivity,
+        ratingBand,
+        learningPath: {
+          next: nextLesson ? { id: nextLesson.id, title: nextLesson.title, sequence: nextLesson.sequence, skill: nextLesson.skill } : null,
+          completed: completedLessons.size,
+          total: lessonTaxonomy.length
+        },
         nextMilestone: milestone
       };
     }
@@ -15482,9 +15581,11 @@
       if (sessionTitle) sessionTitle.textContent = trainingHub?.status === "ready" ? trainingHub.recommendation.label : `${minutes}-minute focus: ${focus.skill}`;
       if (sessionCopy) sessionCopy.textContent = trainingHub?.status === "ready" ? trainingHub.recommendation.reason : coachVoice.session;
       if (sessionMeta) sessionMeta.textContent = trainingHub?.status === "ready"
-        ? `${trainingHub.elo ?? "—"} Elo · ${trainingHub.weeklyXp} XP this week`
+        ? `Focus: ${trainingHub.focus?.label || "Training"} · Recent: ${trainingHub.recentActivity?.label || "No recent canonical activity"}`
         : `${minutes} minutes · this device`;
-      if (sessionWhy) sessionWhy.textContent = trainingHub?.status === "ready" ? `Why now: ${trainingHub.recommendation.reason}` : coachVoice.why;
+      if (sessionWhy) sessionWhy.textContent = trainingHub?.status === "ready"
+        ? `Why now: ${trainingHub.recommendation.reason} ${trainingHub.focus?.explanation || ""}`.trim()
+        : coachVoice.why;
       setPremiumHomeAction(document.getElementById("homeSessionAction"), sessionStep);
       const daily = trainingHub?.status === "ready"
         ? {
@@ -15530,7 +15631,9 @@
           ? `Daily Puzzle complete · Streak ${trainingHub.streak} day${trainingHub.streak === 1 ? "" : "s"} · ${trainingHub.daily.puzzles}/${trainingHub.daily.target} goal progress`
           : `Streak ${trainingHub.streak} day${trainingHub.streak === 1 ? "" : "s"} · ${trainingHub.daily.remaining} goal progress remaining`;
         if (hubLesson) hubLesson.textContent = trainingHub.nextLesson ? trainingHub.nextLesson.title : "All supported lessons complete";
-        if (hubLessonStatus) hubLessonStatus.textContent = `${trainingHub.lessonsCompleted} completed · guided path`;
+        if (hubLessonStatus) hubLessonStatus.textContent = trainingHub.nextLesson
+          ? `${trainingHub.lessonsCompleted} completed · ${trainingHub.focus?.state || "Learning"} · guided path`
+          : `${trainingHub.lessonsCompleted} completed · ${trainingHub.recentActivity?.label || "canonical path complete"}`;
         const accuracyLabel = trainingHub.puzzleAccuracy === null ? "Accuracy —" : `Accuracy ${trainingHub.puzzleAccuracy}%`;
         if (hubMomentum) hubMomentum.textContent = `${trainingHub.elo ?? "—"} Elo · ${trainingHub.weeklyXp} XP this week · ${accuracyLabel}`;
         if (hubMilestone) hubMilestone.textContent = trainingHub.nextMilestone.label;

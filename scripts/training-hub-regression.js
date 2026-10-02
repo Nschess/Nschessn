@@ -40,6 +40,7 @@ const learnerLevels = [...levelsBlock[1].matchAll(/\["([^"]+)",\s*(\d+)\]/g)].ma
 const context = {
   supportedTrainingLessonOrder: Object.freeze(supportedLessons.map((lesson) => ({ ...lesson }))),
   supportedTrainingLessonIds: new Set(supportedIds),
+  authenticatedLessonPilotIds: new Set(supportedIds),
   TRAINING_HUB_ACCURACY_THRESHOLD: 70,
   TRAINING_HUB_WEEKLY_XP_TARGET: 120,
   learnerLevels
@@ -65,6 +66,14 @@ check("client and server contain the same 68 supported lesson IDs", () => {
   assert.deepStrictEqual(supportedIds, serverCatalog);
 });
 
+check("the production model maps every supported lesson to one compact skill", () => {
+  const result = productionModel({ progression: base() });
+  assert.strictEqual(result.mastery.length, 9);
+  assert.strictEqual(result.mastery.reduce((sum, skill) => sum + skill.total, 0), 68);
+  assert.ok(result.mastery.every((skill) => skill.total >= 0 && skill.label && skill.explanation));
+  assert.ok(result.focus?.key && result.focus?.label && result.focus?.state);
+});
+
 check("hub markup stays inside the existing session card", () => {
   assert.match(html, /id="homeSessionCard"[\s\S]*id="homeTrainingHubMetrics"[\s\S]*<\/section>/);
   assert.strictEqual((html.match(/class="[^"]*home-command-session[^"]*training-hub/g) || []).length, 1, "Home must have exactly one Training Hub surface");
@@ -88,12 +97,15 @@ check("missing authoritative Elo cannot use a local rating", () => {
 });
 
 check("unfinished Daily is the first recommendation", () => {
-  assert.strictEqual(productionModel({ progression: base({ dailyGoals: { puzzles: 0, puzzleTarget: 3 } }) }).recommendation.homeAction, "daily-puzzle");
+  const result = productionModel({ progression: base({ dailyGoals: { puzzles: 0, puzzleTarget: 3 } }) });
+  assert.strictEqual(result.recommendation.homeAction, "daily-puzzle");
+  assert.match(result.recommendation.reason, /verified puzzle/);
+  assert.equal(result.recentActivity.kind, "none");
 });
 
 check("zero attempts do not become low accuracy", () => {
   const result = productionModel({ progression: base({ dailyGoals: { puzzles: 3, puzzleTarget: 3 }, puzzleAccuracy: null }) });
-  assert.strictEqual(result.recommendation.homeAction, undefined);
+  assert.notStrictEqual(result.recommendation.homePlan, "Tactics");
   assert.match(result.recommendation.label, /Continue/);
 });
 
@@ -101,7 +113,16 @@ check("69% recommends Trainer and exactly 70% does not", () => {
   const low = productionModel({ progression: base({ dailyGoals: { puzzles: 3, puzzleTarget: 3 }, puzzleAttempts: 10, puzzleAccuracy: 69 }) });
   const threshold = productionModel({ progression: base({ dailyGoals: { puzzles: 3, puzzleTarget: 3 }, puzzleAttempts: 10, puzzleAccuracy: 70 }) });
   assert.strictEqual(low.recommendation.homePlan, "Tactics");
+  assert.strictEqual(low.focus.key, "tactics");
+  assert.strictEqual(low.focus.state, "Needs practice");
   assert.notStrictEqual(threshold.recommendation.homePlan, "Tactics");
+});
+
+check("canonical performance yields an evidence-based, non-precise learning state", () => {
+  const result = productionModel({ progression: base({ dailyPuzzleCompleted: true, dailyGoals: { puzzles: 3, puzzleTarget: 3 }, completedLessons: [supportedIds[0]], puzzleAttempts: 5, puzzleAccuracy: 80, weekly: { xp: 20 } }) });
+  assert.equal(result.mastery.find((skill) => skill.completed > 0)?.state, "Improving");
+  assert.match(result.recentActivity.label, /20 XP earned this week/);
+  assert.ok(result.mastery.every((skill) => !/\d+\.\d+%/.test(skill.state)));
 });
 
 check("completed Daily plus 1/3 never routes back to Daily", () => {
@@ -116,12 +137,22 @@ check("supported-only lesson count and first incomplete selection are determinis
   const result = productionModel({ progression: base({ dailyPuzzleCompleted: true, dailyGoals: { puzzles: 3, puzzleTarget: 3 }, completedLessons: [supportedIds[0], "legacy-fabricated-id"] }) });
   assert.strictEqual(result.lessonsCompleted, 1);
   assert.strictEqual(result.nextLesson.id, supportedIds[1]);
+  assert.equal(result.focus.completed, 0);
+  assert.equal(result.recommendation.homeAction, "lesson-task");
+});
+
+check("completion advances the same canonical recommendation engine", () => {
+  const first = productionModel({ progression: base({ dailyPuzzleCompleted: true, dailyGoals: { puzzles: 3, puzzleTarget: 3 }, completedLessons: [] }) });
+  const next = productionModel({ progression: base({ dailyPuzzleCompleted: true, dailyGoals: { puzzles: 3, puzzleTarget: 3 }, completedLessons: [supportedIds[0]] }) });
+  assert.notStrictEqual(first.nextLesson.id, next.nextLesson.id);
+  assert.notStrictEqual(first.recommendation.lessonId, next.recommendation.lessonId);
 });
 
 check("all supported lessons complete advances past lesson recommendation", () => {
   const result = productionModel({ progression: base({ dailyPuzzleCompleted: true, dailyGoals: { puzzles: 3, puzzleTarget: 3 }, completedLessons: supportedIds, weekly: { xp: 120 } }) });
   assert.strictEqual(result.nextLesson, null);
   assert.strictEqual(result.recommendation.siteTab, "play");
+  assert.equal(result.focus.state, "Strong");
 });
 
 check("weekly XP 119 recommends practice and exactly 120 does not", () => {
@@ -135,6 +166,14 @@ check("canonical streak and accuracy are rendered, with zero-attempt accuracy as
   assert.match(app, /Streak \$\{trainingHub\.streak/);
   assert.match(app, /const accuracyLabel = trainingHub\.puzzleAccuracy === null \? "Accuracy —"/);
   assert.match(html, /Elo — · XP — · Accuracy —/);
+});
+
+check("post-lesson focus and recent activity remain canonical", () => {
+  const result = productionModel({ progression: base({ dailyGoals: { puzzles: 3, puzzleTarget: 3 }, completedLessons: [supportedIds[0]], weekly: { xp: 50 }, streak: 2, puzzleAttempts: 0, puzzleAccuracy: null }) });
+  assert.equal(result.streak, 2);
+  assert.equal(result.puzzleAccuracy, null);
+  assert.match(result.recentActivity.label, /50 XP earned this week/);
+  assert.match(result.recommendation.reason, /supported lessons/);
 });
 
 check("account switch/loading cannot expose a prior canonical snapshot", () => {
