@@ -37,6 +37,9 @@ const modelStart = app.indexOf("function getTrainingHubModel");
 const modelEnd = app.indexOf("function applyPlayerProgression", modelStart);
 assert(modelStart >= 0 && modelEnd > modelStart, "could not extract production Training Hub model");
 const modelSource = app.slice(modelStart, modelEnd);
+const skillDefinitionsBlock = app.match(/const TRAINING_HUB_SKILL_DEFINITIONS = Object\.freeze\((\[[\s\S]*?\])\);/);
+assert(skillDefinitionsBlock, "could not extract production Training Hub skill definitions");
+const trainingHubSkillDefinitions = vm.runInNewContext(skillDefinitionsBlock[1]);
 const levelsBlock = app.match(/const learnerLevels = \[([\s\S]*?)\r?\n\s*\];/);
 assert(levelsBlock, "could not extract production XP tiers");
 const learnerLevels = [...levelsBlock[1].matchAll(/\["([^"]+)",\s*(\d+)\]/g)].map((match) => [match[1], Number(match[2])]);
@@ -46,6 +49,7 @@ const productionModel = vm.runInNewContext(`${modelSource}\ngetTrainingHubModel`
   authenticatedLessonPilotIds: new Set(supportedIds),
   TRAINING_HUB_ACCURACY_THRESHOLD: 70,
   TRAINING_HUB_WEEKLY_XP_TARGET: 120,
+  TRAINING_HUB_SKILL_DEFINITIONS: trainingHubSkillDefinitions,
   learnerLevels
 });
 

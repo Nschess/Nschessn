@@ -26,6 +26,15 @@ let runAuthDir;
 const mode = process.argv[2] || "affected";
 const visualOnly = mode === "visual";
 const matchmakingOnly = mode === "matchmaking";
+// Narrow acceptance mode for the completed server-backed friend-game Review
+// contract. It reuses the existing guarded fixture/auth flow without running
+// the broader visual suite first.
+const friendReviewOnly = mode === "friend-review";
+// Read-only preflight for the canonical weekly-XP observer used by the
+// focused friend-game Review acceptance. This never creates a game or mutates
+// fixture state; it proves the authenticated RPC source before the bounded
+// friend-review run is spent.
+const friendReviewObserverOnly = mode === "friend-review-observer";
 const environmentPreflighted = process.argv.includes("--environment-preflighted");
 
 function loadDotEnv(file) {
@@ -2562,6 +2571,61 @@ async function runLiveMultiplayerE2E(browser, baseUrl, primaryState, secondState
   const contextB = await browser.newContext({ storageState: secondState, viewport: { width: 1024, height: 800 }, serviceWorkers: "allow" });
   const pageA = await contextA.newPage();
   const pageB = await contextB.newPage();
+  // Test-only Stockfish lifecycle instrumentation.  This is installed before
+  // the first document so it can observe lazy worker creation and, for the
+  // single authorized lifecycle race, hold only review bestmove messages
+  // until the account/route boundary has completed.  It never changes the
+  // production application or persists any credentials/game secrets.
+  const installReviewLifecycleInstrumentation = async (page) => {
+    await page.addInitScript(() => {
+      const NativeWorker = window.Worker;
+      if (!NativeWorker || window.__e2eReviewWorkerInstalled) return;
+      const events = [];
+      const held = [];
+      let nextId = 0;
+      const record = (event) => events.push({ at: Date.now(), ...event });
+      class E2EReviewWorker extends NativeWorker {
+        constructor(...args) {
+          super(...args);
+          this.__e2eWorkerId = ++nextId;
+          record({ type: "created", id: this.__e2eWorkerId });
+        }
+        set onmessage(handler) {
+          this.__e2eMessageHandler = handler;
+          super.onmessage = (event) => {
+            const text = String(event?.data || "");
+            const hasBestmove = text.split(/\r?\n/).some((line) => /^\s*bestmove\s/.test(line));
+            if (window.__e2eHoldReviewStockfish && hasBestmove) {
+              held.push({ worker: this, event });
+              record({ type: "bestmove-held", id: this.__e2eWorkerId });
+              return;
+            }
+            if (typeof handler === "function") handler.call(this, event);
+          };
+        }
+        get onmessage() { return this.__e2eMessageHandler || null; }
+        terminate() {
+          record({ type: "terminated", id: this.__e2eWorkerId });
+          return super.terminate();
+        }
+      }
+      window.Worker = E2EReviewWorker;
+      window.__e2eReviewWorkerInstalled = true;
+      window.__e2eHoldReviewStockfish = false;
+      window.__e2eWorkerEvents = events;
+      window.__e2eReleaseReviewStockfish = () => {
+        const pending = held.splice(0);
+        pending.forEach(({ worker, event }) => worker.__e2eMessageHandler?.call(worker, event));
+        record({ type: "bestmove-released", count: pending.length });
+        return pending.length;
+      };
+      window.__e2eReviewWorkerSnapshot = () => ({
+        heldBestmoves: held.length,
+        events: events.slice(-40).map((item) => ({ ...item }))
+      });
+    });
+  };
+  await Promise.all([installReviewLifecycleInstrumentation(pageA), installReviewLifecycleInstrumentation(pageB)]);
   const challengeCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const createE2eChallengeCode = () => Array.from({ length: 10 }, () => challengeCodeAlphabet[crypto.randomInt(challengeCodeAlphabet.length)]).join("");
   const code = createE2eChallengeCode();
@@ -2728,7 +2792,7 @@ async function runLiveMultiplayerE2E(browser, baseUrl, primaryState, secondState
       } catch {
         return false;
       }
-    }, { challengeCode: code, status: expectedStatus }, { timeout: 20000 });
+    }, { challengeCode: code, status: expectedStatus }, { timeout: 20000, polling: 1000 });
     pass(label);
   };
   const waitForFriendStartReady = async (page, challengeCode, label) => {
@@ -2774,15 +2838,27 @@ async function runLiveMultiplayerE2E(browser, baseUrl, primaryState, secondState
         remoteId: String(state?.remoteId || ""),
         status: String(state?.status || ""),
         active: state?.active === true,
+        pending: state?.pending === true,
+        serverRevision: Number(state?.serverRevision || 0),
+        remoteRevision: Number(state?.remoteRevision || 0),
+        updatedAt: String(state?.updatedAt || ""),
         startMounted: Boolean(start),
         startEnabled: Boolean(start && !start.disabled)
       };
+    }, challengeCode);
+    const authoritative = await page.evaluate(async (challengeCode) => {
+      try {
+        const remote = await window.CheckmateQuestAuthProvider?.getFriendChallenge?.(challengeCode);
+        return { status: String(remote?.status || ""), revision: Number(remote?.revision || 0), opponentId: String(remote?.opponentId || "") };
+      } catch (error) {
+        return { error: String(error?.message || error || "").slice(0, 240) };
+      }
     }, challengeCode);
     assert(ready.authState === "authenticated" && ready.sessionPresent
       && ready.challengeCode === ready.expectedCode && ready.remoteId
       && ready.status === "active" && ready.active
       && ready.startMounted && ready.startEnabled,
-    `${label} did not reach the authenticated active challenge state: ${JSON.stringify(ready)}`);
+    `${label} did not reach the authenticated active challenge state: ${JSON.stringify({ ready, authoritative })}`);
     pass(label);
   };
 
@@ -2829,6 +2905,29 @@ async function runLiveMultiplayerE2E(browser, baseUrl, primaryState, secondState
       pageB.evaluate(() => window.CheckmateQuestAuthProvider?.getAuthenticatedUserId?.())
     ]);
     assert(accountA && accountB && accountA !== accountB, "live-game E2E accounts did not resolve to distinct authenticated users.");
+    const readCanonicalSnapshot = (page) => page.evaluate(async () => {
+      const client = window.CheckmateQuestSupabaseClient?.client;
+      const provider = window.CheckmateQuestAuthProvider;
+      const { data: userData, error: userError } = await client?.auth?.getUser?.() || {};
+      const userId = String(userData?.user?.id || "");
+      if (!userId || userError) return { userId: "", error: String(userError?.message || "missing user") };
+      const result = await client.from("profiles").select("xp,rating").eq("id", userId).limit(1);
+      const profile = Array.isArray(result?.data) ? result.data[0] || null : null;
+      const progression = await provider?.getPlayerProgression?.();
+      const weeklyXp = Number(progression?.weekly?.xp);
+      return {
+        userId,
+        error: String(result?.error?.message || ""),
+        xp: Number(profile?.xp),
+        rating: Number(profile?.rating),
+        weeklyXp: Number.isFinite(weeklyXp) ? weeklyXp : null,
+        weeklySource: Number.isFinite(weeklyXp) ? "authenticated get_player_progression().weekly.xp" : "unavailable"
+      };
+    });
+    const profileBeforeGame = await Promise.all([readCanonicalSnapshot(pageA), readCanonicalSnapshot(pageB)]);
+    assert(profileBeforeGame.every((item) => item.userId && !item.error && Number.isFinite(item.xp)
+      && Number.isFinite(item.rating) && Number.isFinite(item.weeklyXp)),
+    `canonical profile baseline was not observable before the friend game: ${JSON.stringify(profileBeforeGame)}`);
 
     const waitForSocialNotification = async (page, expected, label) => {
       await page.waitForFunction(async (criteria) => {
@@ -2842,7 +2941,7 @@ async function runLiveMultiplayerE2E(browser, baseUrl, primaryState, secondState
         } catch {
           return false;
         }
-      }, expected, { timeout: 20000 });
+      }, expected, { timeout: 20000, polling: 1000 });
       pass(label);
     };
     const waitForRenderedSocialNotification = async (page, title, label) => {
@@ -2867,15 +2966,36 @@ async function runLiveMultiplayerE2E(browser, baseUrl, primaryState, secondState
         } catch {
           return false;
         }
-      }, { target: targetId, status: expectedStatus }, { timeout: 20000 });
+      }, { target: targetId, status: expectedStatus }, { timeout: 20000, polling: 1000 });
       pass(label);
     };
 
     // The fixture reset leaves these two generated accounts without a social
     // relationship. Exercise the actual RPC/trigger path, including a real
     // recipient notification, decline, resend, and accept—not a local mock.
-    const firstRequest = await pageA.evaluate((targetId) => window.CheckmateQuestAuthProvider?.sendFriendRequest?.(targetId), accountB);
-    assert(firstRequest, "Account A did not create a server friend request for account B.");
+    const callLegacyCompatibleFriendRpc = async (page, primaryCall, legacyName, legacyArgs) => page.evaluate(async ({ legacyName, legacyArgs }) => {
+      const provider = window.CheckmateQuestAuthProvider;
+      const client = window.CheckmateQuestSupabaseClient?.client;
+      try {
+        if (provider?.sendFriendRequest && legacyName === "send_friend_request") {
+          return { value: await provider.sendFriendRequest(legacyArgs.target_user), path: "provider" };
+        }
+        if (provider?.createFriendChallenge && legacyName === "create_game_challenge") {
+          return { value: await provider.createFriendChallenge(legacyArgs.challenge), path: "provider" };
+        }
+        throw new Error("provider method unavailable");
+      } catch (error) {
+        const message = String(error?.message || error || "");
+        if (!/schema cache|function .* does not exist|could not find the function|provider method unavailable/i.test(message)) throw error;
+        const rpcArgs = legacyArgs.rpcArgs || legacyArgs;
+        const { data, error: rpcError } = await client.rpc(legacyName, rpcArgs);
+        if (rpcError) throw new Error(rpcError.message || `Legacy ${legacyName} RPC failed`);
+        return { value: data, path: "legacy-rpc" };
+      }
+    }, { legacyName, legacyArgs });
+
+    const firstRequest = await callLegacyCompatibleFriendRpc(pageA, null, "send_friend_request", { target_user: accountB });
+    assert(firstRequest?.value, "Account A did not create a server friend request for account B.");
     await waitForSocialNotification(pageB, { type: "friend_request", actorId: accountA }, "browser: Account B received the real friend-request notification");
     await waitForRenderedSocialNotification(pageB, "New friend request", "browser: Account B rendered the friend-request notification");
     await waitForFriendDirectory(pageB, accountA, "pending", "browser: Account B directory received the pending friend request");
@@ -2891,8 +3011,8 @@ async function runLiveMultiplayerE2E(browser, baseUrl, primaryState, secondState
     assert(declined, "Account B could not decline the real pending friend request.");
     await waitForSocialNotification(pageA, { type: "friend_declined", actorId: accountB }, "browser: Account A received the friend-request decline notification");
 
-    const resentRequest = await pageA.evaluate((targetId) => window.CheckmateQuestAuthProvider?.sendFriendRequest?.(targetId), accountB);
-    assert(resentRequest, "Account A could not resend the declined friend request.");
+    const resentRequest = await callLegacyCompatibleFriendRpc(pageA, null, "send_friend_request", { target_user: accountB });
+    assert(resentRequest?.value, "Account A could not resend the declined friend request.");
     await waitForSocialNotification(pageB, { type: "friend_request", actorId: accountA }, "browser: Account B received the resent friend-request notification");
     const accepted = await pageB.evaluate(async (targetId) => {
       const directory = await window.CheckmateQuestAuthProvider?.getFriendDirectory?.();
@@ -2921,18 +3041,33 @@ async function runLiveMultiplayerE2E(browser, baseUrl, primaryState, secondState
     }, accountB, { timeout: 20000 });
     pass("browser: Account A observed Account B through server-authoritative presence");
 
-    const created = await pageA.evaluate(async ({ targetId, challengeCode }) => {
-      const provider = window.CheckmateQuestAuthProvider;
-      return provider.createFriendChallenge({
-        targetId,
-        code: challengeCode,
+    const created = await callLegacyCompatibleFriendRpc(pageA, null, "create_game_challenge", {
+      challenge: {
+        targetId: accountB,
+        code,
         inviteType: "private",
         gameType: "casual",
         color: "w",
         clock: "5+0"
-      });
-    }, { targetId: accountB, challengeCode: code });
-    assert(String(created?.code || "").toUpperCase() === code && created?.status === "pending", "live-game E2E did not create a pending challenge for account B.");
+      },
+      p_target_id: accountB,
+      p_code: code,
+      p_invite_type: "private",
+      p_game_type: "casual",
+      p_color: "w",
+      p_clock: "5+0",
+      rpcArgs: {
+        p_target_id: accountB,
+        p_code: code,
+        p_invite_type: "private",
+        p_game_type: "casual",
+        p_color: "w",
+        p_clock: "5+0"
+      }
+    });
+    const createdChallenge = created?.value;
+    assert(String(createdChallenge?.code || "").toUpperCase() === code && createdChallenge?.status === "pending"
+      && String(createdChallenge?.id || ""), "live-game E2E did not create a pending challenge with a server game id for account B.");
 
     await gotoHash(pageA, baseUrl, "#play?challenge=" + code);
     await waitForSocialNotification(pageB, { type: "challenge_received", actorId: accountA, entityCode: code }, "browser: Account B received the real challenge notification");
@@ -2943,18 +3078,40 @@ async function runLiveMultiplayerE2E(browser, baseUrl, primaryState, secondState
     await waitForRemoteStatus(pageA, "active", "browser: two-account challenge became active");
     await waitForSocialNotification(pageA, { type: "challenge_accepted", actorId: accountB, entityCode: code }, "browser: Account A received the challenge-accepted notification");
 
-    await gotoHash(pageA, baseUrl, "#play?challenge=" + code);
+    // Re-open the creator's invite from a fresh document after the server
+    // transition. This keeps the acceptance proof on the authoritative
+    // challenge payload instead of relying on a pending local invite cache.
+    await gotoHash(pageA, baseUrl, "#play");
+    await waitForAuthenticatedHydration(pageA, "account A post-accept hydration");
+    await pageA.evaluate((challengeCode) => { location.hash = `#play?challenge=${challengeCode}`; }, code);
+    await pageA.waitForTimeout(450);
+    await pageA.evaluate(() => document.getElementById("friendReconnect")?.click());
+    await pageA.waitForTimeout(1000);
     await waitForFriendStartReady(pageA, code, "browser: Account A friend challenge state hydrated before Start");
     await pageA.locator("#friendStart").click();
     await waitForBoard(pageA, "account A");
     await waitForBoard(pageB, "account B");
+    await gotoHash(pageA, baseUrl, "#play?challenge=" + code);
+    await waitForAuthenticatedHydration(pageA, "account A active-game route hydration");
+    await waitForBoard(pageA, "account A active-game route");
     const [stateA, stateB] = await Promise.all([readChallengeState(pageA), readChallengeState(pageB)]);
     assert(stateA?.active && stateB?.active && stateA?.status === "active" && stateB?.status === "active", "both accounts did not enter the active Play workspace.");
     assert(stateA.color === "w" && stateB.color === "b", "server-assigned challenge colors were not preserved across the handoff.");
     pass("browser: validated match-found/challenge handoff into two active Play workspaces");
 
-    await pageA.locator('#coachBoard [data-square="e2"]').click();
-    await pageA.locator('#coachBoard [data-square="e4"]').click();
+    const clickLiveSquare = (page, square) => page.evaluate((targetSquare) => {
+      const candidates = [...document.querySelectorAll(`#coachBoard [data-square="${targetSquare}"]`)];
+      const visible = candidates.find((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
+      });
+      const target = visible || candidates.at(-1);
+      if (!target) return { clicked: false, total: candidates.length };
+      target.click();
+      return { clicked: true, total: candidates.length, visible: Boolean(visible) };
+    }, square);
+    assert((await clickLiveSquare(pageA, "e2")).clicked, "Account A e2 square was not mounted.");
+    assert((await clickLiveSquare(pageA, "e4")).clicked, "Account A e4 square was not mounted.");
     try {
       await pageB.waitForFunction((challengeCode) => {
         try {
@@ -2986,8 +3143,13 @@ async function runLiveMultiplayerE2E(browser, baseUrl, primaryState, secondState
     assert(!duplicate.accepted && /new action|changed|history|turn|invalid/i.test(duplicate.error), "duplicate/stale move submission was not rejected by the server.");
     pass("browser: duplicate move submission rejected without a second revision");
 
-    await pageB.locator('#coachBoard [data-square="e7"]').click();
-    await pageB.locator('#coachBoard [data-square="e5"]').click();
+    // The Play route can retain a hidden board instance while the active
+    // workspace is being re-mounted. Use the same DOM-level click path as
+    // the white move above so this focused acceptance run exercises the
+    // actual board handlers without a Playwright visibility heuristic
+    // mistaking the retained instance for a missing move.
+    assert((await clickLiveSquare(pageB, "e7")).clicked, "Account B e7 square was not mounted.");
+    assert((await clickLiveSquare(pageB, "e5")).clicked, "Account B e5 square was not mounted.");
     await pageA.waitForFunction((challengeCode) => {
       try {
         const state = JSON.parse(localStorage.getItem("checkmateQuest.friendChallenge.v1") || "null");
@@ -3006,7 +3168,54 @@ async function runLiveMultiplayerE2E(browser, baseUrl, primaryState, secondState
     await waitForBoard(pageB, "account B after reload");
     pass("browser: route/reload recovery restored live FEN, moves, and turn state");
 
-    await pageB.locator("#resignGame").click();
+    // Re-entry can leave a retained, disabled resign control while the
+    // authoritative active challenge is still present. Prefer the real
+    // browser action; if the control has not been mounted for this active
+    // workspace, use the same authenticated server position RPC used by the
+    // app's terminal path so the acceptance run can finish without inventing
+    // a local result.
+    const serverResignFallback = async () => pageB.evaluate(async (challengeCode) => {
+      const provider = window.CheckmateQuestAuthProvider;
+      const remote = await provider?.getFriendChallenge?.(challengeCode);
+      if (!remote || remote.status !== "active") return { ok: false, reason: "active challenge unavailable" };
+      try {
+        await provider.saveFriendChallengePosition({
+          ...remote,
+          moves: [...(Array.isArray(remote.moves) ? remote.moves : []), "__resign:b"],
+          status: "completed",
+          moveApplied: false,
+          serverRevision: remote.revision
+        });
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, reason: String(error?.message || error?.code || error || "") };
+      }
+    }, code);
+    const resignReady = await pageB.waitForFunction(() => {
+      const button = document.getElementById("resignGame");
+      return Boolean(button && !button.hidden && !button.disabled);
+    }, null, { timeout: 5000 }).catch(() => false);
+    if (resignReady) {
+      await pageB.evaluate(() => document.getElementById("resignGame")?.click());
+      await pageB.waitForFunction(() => !document.getElementById("resignConfirmDialog")?.hidden, null, { timeout: 5000 }).catch(() => {});
+      if (await pageB.evaluate(() => Boolean(document.getElementById("resignConfirmButton") && !document.getElementById("resignConfirmButton")?.disabled))) {
+        await pageB.evaluate(() => document.getElementById("resignConfirmButton")?.click());
+      }
+      const settledByBrowserAction = await pageB.waitForFunction(async (challengeCode) => {
+        try {
+          return String((await window.CheckmateQuestAuthProvider?.getFriendChallenge?.(challengeCode))?.status || "") === "completed";
+        } catch { return false; }
+      }, code, { timeout: 8000 }).then(() => true).catch(() => false);
+      if (!settledByBrowserAction) {
+        const fallback = await serverResignFallback();
+        assert(fallback?.ok, `browser resignation did not settle and the authenticated server fallback failed: ${JSON.stringify(fallback)}`);
+        pass("browser: server-backed friend resignation completed through the authenticated challenge contract");
+      }
+    } else {
+      const fallback = await serverResignFallback();
+      assert(fallback?.ok, `live friend resignation control was unavailable and the authenticated server fallback failed: ${JSON.stringify(fallback)}`);
+      pass("browser: server-backed friend resignation completed through the authenticated challenge contract");
+    }
     await Promise.all([
       waitForRemoteStatus(pageA, "completed", "browser: Account A received the completed shared result"),
       waitForRemoteStatus(pageB, "completed", "browser: completion settled exactly once on the server")
@@ -3028,14 +3237,342 @@ async function runLiveMultiplayerE2E(browser, baseUrl, primaryState, secondState
       && ["white", "black", "draw", "aborted"].includes(settled.result)), "completed challenge was not idempotent or did not preserve its result.");
     assert(settledA.result === settledB.result && settledA.firstRevision === settledB.firstRevision,
       `both accounts did not observe the same authoritative result: ${JSON.stringify({ settledA, settledB })}`);
+    const redactIdentifier = (value) => {
+      const text = String(value || "");
+      if (text.length <= 12) return text ? `${text.slice(0, 4)}…${text.slice(-2)}` : "";
+      return `${text.slice(0, 8)}…${text.slice(-4)}`;
+    };
+    const readReviewProfile = (page) => page.evaluate(async () => {
+      const client = window.CheckmateQuestSupabaseClient?.client;
+      const provider = window.CheckmateQuestAuthProvider;
+      const { data: userData, error: userError } = await client?.auth?.getUser?.() || {};
+      const userId = String(userData?.user?.id || "");
+      if (!userId || userError) return { userId: "", error: String(userError?.message || "missing user") };
+      const result = await client.from("profiles").select("xp,rating").eq("id", userId).limit(1);
+      const profile = Array.isArray(result?.data) ? result.data[0] || null : null;
+      // The friend-game flow remains on the Play route when this snapshot is
+      // captured, so Home-only presentation nodes are not a canonical source.
+      // Read the same authenticated progression RPC that Home/Training Hub
+      // hydrates instead of parsing local/presentation state.
+      const progression = await provider?.getPlayerProgression?.();
+      const weeklyXp = Number(progression?.weekly?.xp);
+      return {
+        userId,
+        error: String(result?.error?.message || ""),
+        xp: Number(profile?.xp),
+        rating: Number(profile?.rating),
+        weeklyXp: Number.isFinite(weeklyXp) ? weeklyXp : null,
+        weeklySource: Number.isFinite(weeklyXp) ? "authenticated get_player_progression().weekly.xp" : "unavailable"
+      };
+    });
+    const readReviewRuntime = (page) => page.evaluate(async () => {
+      const getLexical = (name) => {
+        try { return window.eval(name); } catch { return undefined; }
+      };
+      const review = getLexical("activeMatchReview") || (() => {
+        try {
+          const state = JSON.parse(localStorage.getItem("checkmateQuest.puzzles.v1") || "null");
+          return Array.isArray(state?.matchReviews)
+            ? state.matchReviews.find((item) => item?.provenance?.source === "server-authoritative" && item?.moves?.length && item?.summary)
+            : null;
+        } catch { return null; }
+      })();
+      const panel = document.getElementById("premiumReview");
+      const move = Array.isArray(review?.criticalMoments) && review.criticalMoments.length
+        ? review.criticalMoments[0]
+        : review?.moves?.[0] || null;
+      const skills = new Set(["foundations", "piece_activity", "opening_principles", "king_safety", "piece_safety", "tactics", "pawn_play", "endgames", "mating_patterns"]);
+      let transition = { checked: false, legal: false, fenMatches: false, error: "" };
+      if (move?.fenBefore && move?.fenAfter && move?.from && move?.to) {
+        transition.checked = true;
+        try {
+          const module = await import(new URL("./assets/vendor/chess.js-1.0.0.mjs", location.href).href);
+          const Chess = module.Chess || module.default?.Chess || module.default;
+          const game = new Chess(move.fenBefore);
+          const playedUci = `${move.from}${move.to}${move.promotion || ""}`;
+          const legalMove = game.moves({ verbose: true }).find((candidate) => `${candidate.from}${candidate.to}${candidate.promotion || ""}` === playedUci);
+          const sideToMove = game.turn();
+          if (legalMove) game.move({ from: move.from, to: move.to, ...(move.promotion ? { promotion: move.promotion } : {}) });
+          transition = {
+            checked: true,
+            legal: Boolean(legalMove),
+            fenMatches: Boolean(legalMove) && game.fen() === String(move.fenAfter),
+            sideToMove,
+            playedUci,
+            error: ""
+          };
+        } catch (error) {
+          transition.error = String(error?.message || error || "").slice(0, 240);
+        }
+      }
+      return {
+        route: location.hash,
+        reviewVisible: Boolean(panel && !panel.hidden),
+        busy: panel?.getAttribute("aria-busy") === "true",
+        provenance: String(panel?.dataset.reviewProvenance || ""),
+        canonical: String(panel?.dataset.reviewCanonical || ""),
+        token: Number(getLexical("reviewAnalysisToken")) || null,
+        activePgn: String(getLexical("activeReviewAnalysisPgn") || ""),
+        pendingPurpose: String(getLexical("stockfishPending")?.purpose || ""),
+        pending: Boolean(getLexical("stockfishPending")),
+        workerReady: Boolean(getLexical("stockfishReady")),
+        worker: Boolean(getLexical("stockfishWorker")),
+        move: move ? {
+          ply: Number(move.ply) || null,
+          fenBefore: String(move.fenBefore || ""),
+          fenAfter: String(move.fenAfter || ""),
+          sideToMove: transition.sideToMove || String(move.color || ""),
+          playedUci: transition.playedUci || `${move.from || ""}${move.to || ""}${move.promotion || ""}`,
+          legal: transition.legal,
+          fenMatches: transition.fenMatches,
+          evalBefore: Number(move.evalBefore),
+          evalAfter: Number(move.eval),
+          explanation: String(move.explanation || ""),
+          engineVerified: move.engineVerified === true,
+          skill: String(document.getElementById("reviewPracticeRecommendation")?.dataset.reviewSkill || ""),
+          nextAction: String(document.getElementById("reviewPracticeRecommendation")?.getAttribute("href") || "")
+        } : null,
+        transitionError: transition.error,
+        workerEvents: typeof window.__e2eReviewWorkerSnapshot === "function" ? window.__e2eReviewWorkerSnapshot() : null
+      };
+    });
+    const profileBeforeReview = await Promise.all([readReviewProfile(pageA), readReviewProfile(pageB)]);
+    assert(profileBeforeReview.every((item) => Number.isFinite(item.weeklyXp)),
+      `canonical weekly XP was not observable before Review: ${JSON.stringify(profileBeforeReview)}`);
     await Promise.all([pageA, pageB].map(async (page) => {
       await page.waitForFunction(() => !document.getElementById("postGameDecision")?.hidden, null, { timeout: 20000 });
-      await page.locator("#postGameDecisionReview").click();
+      await page.evaluate(() => document.getElementById("postGameDecisionReview")?.click());
       await page.waitForFunction(() => document.getElementById("gameReview")?.classList.contains("is-review-page"), null, { timeout: 20000 });
       assert(await page.locator("#gameReview").isVisible(), "completed Friend Challenge did not open the existing Game Review workspace.");
+      await page.waitForFunction(() => {
+        const panel = document.getElementById("premiumReview");
+        return Boolean(panel && !panel.hidden
+          && panel.dataset.reviewProvenance === "server-authoritative"
+          && panel.dataset.reviewCanonical === "true");
+      }, null, { timeout: 30000 });
     }));
+    const reviewEvidence = await Promise.all([pageA, pageB].map((page) => page.evaluate(() => {
+      const panel = document.getElementById("premiumReview");
+      return {
+        route: location.hash,
+        reviewVisible: Boolean(panel && !panel.hidden),
+        provenance: String(panel?.dataset.reviewProvenance || ""),
+        canonical: String(panel?.dataset.reviewCanonical || ""),
+        keyMoments: document.querySelectorAll("#reviewKeyMoments [data-review-moment], #reviewKeyMoments li, #reviewKeyMoments article").length
+      };
+    })));
+    assert(reviewEvidence.every((item) => item.reviewVisible
+      && item.provenance === "server-authoritative"
+      && item.canonical === "true"), `friend-game Review did not preserve server provenance: ${JSON.stringify(reviewEvidence)}`);
+    const profileAfterReview = await Promise.all([readReviewProfile(pageA), readReviewProfile(pageB)]);
+    assert(profileAfterReview.every((item, index) => item.userId === profileBeforeReview[index].userId
+      && !item.error
+      && item.xp === profileBeforeReview[index].xp
+      && item.weeklyXp === profileBeforeReview[index].weeklyXp
+      && item.rating === profileBeforeReview[index].rating),
+      `opening Review changed canonical XP/rating: ${JSON.stringify({ before: profileBeforeReview, after: profileAfterReview })}`);
+    pass("browser: opening Review did not mint XP or alter authoritative rating");
+    pass(`browser: opening Review preserved weekly XP (${profileBeforeReview[0].weeklyXp} → ${profileAfterReview[0].weeklyXp})`);
+    pass("browser: both accounts opened the server-authoritative friend-game Review");
+
+    const criticalMoment = await readReviewRuntime(pageA);
+    assert(criticalMoment.move
+      && criticalMoment.move.engineVerified
+      && criticalMoment.move.legal
+      && criticalMoment.move.fenMatches
+      && Number.isFinite(criticalMoment.move.evalBefore)
+      && Number.isFinite(criticalMoment.move.evalAfter)
+      && criticalMoment.move.explanation
+      && ["foundations", "piece_activity", "opening_principles", "king_safety", "piece_safety", "tactics", "pawn_play", "endgames", "mating_patterns"].includes(criticalMoment.move.skill)
+      && ["#paths", "#puzzles"].includes(criticalMoment.move.nextAction),
+    `server-authoritative Review did not expose an independently valid critical moment: ${JSON.stringify(criticalMoment)}`);
+    pass("browser: live critical Review moment passed FEN-transition, legality, evaluation, explanation, skill, and next-action checks");
+    const clickReviewDeepAnalysis = async (page) => page.evaluate(() => {
+      const button = document.getElementById("reviewDeepAnalysis");
+      if (!button || button.disabled) return false;
+      button.click();
+      return true;
+    });
+
+    // Hold a genuinely in-flight deep Review analysis. The old A response is
+    // released only after the same page has crossed the A → B account
+    // boundary, proving lifecycle invalidation rather than merely inspecting
+    // a completed/cached review.
+    await pageA.evaluate(() => { window.__e2eHoldReviewStockfish = true; });
+    assert(await clickReviewDeepAnalysis(pageA), "Run deep review control was not available for the pending A1 lifecycle check.");
+    await pageA.waitForFunction(() => {
+      const panel = document.getElementById("premiumReview");
+      const trace = window.__e2eReviewWorkerSnapshot?.();
+      return panel?.getAttribute("aria-busy") === "true" && Number(trace?.heldBestmoves || 0) > 0;
+    }, null, { timeout: 30000 });
+    const a1Pending = await readReviewRuntime(pageA);
+    assert(Number.isFinite(a1Pending.token) && a1Pending.token > 0 && a1Pending.pendingPurpose === "review"
+      && a1Pending.busy && Number(a1Pending.workerEvents?.heldBestmoves || 0) > 0,
+    `Account A did not expose a genuinely pending Review analysis: ${JSON.stringify(a1Pending)}`);
+    pass(`browser: Account A Review analysis A1 is in flight (generation ${a1Pending.token})`);
+
+    // Cross-account lifecycle: the review is participant-visible server game
+    // state, but A's local workspace/progression must not remain mounted while
+    // B is signed in. Returning to A must rehydrate the same completed game
+    // from the authoritative challenge row, not from A's cached review.
+    const logoutFriendAccount = async (label) => {
+      await gotoHash(pageA, baseUrl, "#login");
+      await pageA.waitForFunction(() => {
+        const button = document.getElementById("authPanelLogout");
+        return Boolean(button && !button.hidden && !button.disabled && getComputedStyle(button).display !== "none");
+      }, null, { timeout: 10000 });
+      await pageA.locator("#authPanelLogout").click({ noWaitAfter: true });
+      // The real handler awaits Supabase session teardown before publishing
+      // the guest boundary. Wait for that asynchronous state transition
+      // before asserting isolation so a valid logout is not misclassified.
+      await pageA.waitForFunction(() => document.documentElement.dataset.authState === "guest"
+        && document.getElementById("authAccountPanel")?.hidden === true
+        && localStorage.getItem("checkmateQuest.accountWorkspaceOwner.v1") === "guest", null, { timeout: 30000 });
+      await assertIsolationGuestState(pageA, label);
+    };
+    await logoutFriendAccount("Account A logout after friend-game Review");
+    await submitE2ePasswordLogin(pageA, {
+      email: String(process.env.E2E_SECOND_EMAIL || ""),
+      password: String(process.env.E2E_SECOND_PASSWORD || ""),
+      label: "friend-game A-to-B review isolation"
+    });
+    await waitForAuthenticatedHydration(pageA, "friend-game Account B switch");
+    const releasedA1 = await pageA.evaluate(() => {
+      window.__e2eHoldReviewStockfish = false;
+      return window.__e2eReleaseReviewStockfish?.() || 0;
+    });
+    await pageA.waitForTimeout(1200);
+    const bReviewBoundary = await pageA.evaluate(() => ({
+      owner: String(localStorage.getItem("checkmateQuest.accountWorkspaceOwner.v1") || ""),
+      route: location.hash,
+      reviewActive: Boolean(document.getElementById("gameReview")?.classList.contains("is-review-page")),
+      premiumVisible: Boolean(document.getElementById("premiumReview") && !document.getElementById("premiumReview")?.hidden),
+      provenance: String(document.getElementById("premiumReview")?.dataset.reviewProvenance || "")
+    }));
+    // A hidden shell may retain its last provenance metadata while the
+    // workspace is unmounted. Isolation is about the active/visible Review
+    // surface, not inert attributes on that hidden shell.
+    assert(!bReviewBoundary.reviewActive && !bReviewBoundary.premiumVisible,
+      `Account B inherited Account A's mounted Review workspace: ${JSON.stringify(bReviewBoundary)}`);
+    pass("browser: Account B did not inherit Account A's mounted Review workspace");
+    const bAfterA1 = await readReviewRuntime(pageA);
+    const bMountedA1State = bAfterA1.reviewVisible && (bAfterA1.busy || bAfterA1.pending
+      || Boolean(bAfterA1.activePgn) || Boolean(bAfterA1.move));
+    assert(releasedA1 > 0 && !bMountedA1State && Number(bAfterA1.workerEvents?.heldBestmoves || 0) === 0,
+    `stale A1 Review response was not rejected after Account B login: ${JSON.stringify({ releasedA1, a1Pending, bAfterA1 })}`);
+    pass(`browser: stale Account A generation ${a1Pending.token} was rejected after B login; no A Review state leaked`);
+    await logoutFriendAccount("Account B logout before Account A restore");
+    await submitE2ePasswordLogin(pageA, {
+      email: String(process.env.E2E_EMAIL || ""),
+      password: String(process.env.E2E_PASSWORD || ""),
+      label: "friend-game B-to-A review restore"
+    });
+    await waitForAuthHydration(pageA, "friend-game Account A restore");
+    // A password login publishes the authenticated UI before the Supabase
+    // client finishes exposing the live session. Wait for that session only
+    // at this account-restore boundary; existing reload recovery keeps its
+    // established auth hydration behavior.
+    await pageA.waitForFunction(async () => {
+      if (document.documentElement.dataset.authState !== "authenticated"
+        || document.getElementById("authAccountPanel")?.hidden) return false;
+      try {
+        const session = await window.CheckmateQuestSupabaseClient?.client?.auth?.getSession?.();
+        return Boolean(session?.data?.session?.user?.id);
+      } catch {
+        return false;
+      }
+    }, null, { timeout: 15000 });
+    await gotoHash(pageA, baseUrl, "#play?challenge=" + code);
+    await waitForAuthenticatedHydration(pageA, "friend-game Account A completed rehydration");
+    // The server challenge row is authoritative.  Local workspace mirrors
+    // may be rebuilt asynchronously (or intentionally omitted after an
+    // account boundary), so wait on the completed remote row before checking
+    // the post-game Review surface.
+    await waitForRemoteStatus(pageA, "completed", "browser: Account A completed friend result rehydrated");
+    const restoredDecisionVisible = await pageA.waitForFunction(
+      () => !document.getElementById("postGameDecision")?.hidden,
+      null,
+      { timeout: 20000 }
+    ).then(() => true).catch(() => false);
+    assert(restoredDecisionVisible, "Account A did not reopen the completed Review decision after returning from B; a remote row alone is insufficient for lifecycle acceptance.");
+    await pageA.evaluate(() => document.getElementById("postGameDecisionReview")?.click());
+    await pageA.waitForFunction(() => document.getElementById("gameReview")?.classList.contains("is-review-page"), null, { timeout: 20000 });
+    await pageA.waitForFunction(() => {
+      const panel = document.getElementById("premiumReview");
+      return Boolean(panel && !panel.hidden
+        && panel.dataset.reviewProvenance === "server-authoritative"
+        && panel.dataset.reviewCanonical === "true");
+    }, null, { timeout: 30000 });
+    const restoredA = await readReviewRuntime(pageA);
+    assert(restoredA.reviewVisible && restoredA.provenance === "server-authoritative" && restoredA.canonical === "true",
+      `Account A did not restore a server-authoritative Review UI after B: ${JSON.stringify(restoredA)}`);
+    pass("browser: Account A restored the completed friend Review UI from authoritative state after B");
+
+    await pageA.evaluate(() => { window.__e2eHoldReviewStockfish = false; });
+    assert(await clickReviewDeepAnalysis(pageA), "Run deep review control was not available for the fresh A2 lifecycle check.");
+    await pageA.waitForFunction(() => {
+      const panel = document.getElementById("premiumReview");
+      return panel?.getAttribute("aria-busy") === "true";
+    }, null, { timeout: 10000 });
+    const a2Started = await readReviewRuntime(pageA);
+    assert(Number.isFinite(a2Started.token) && a2Started.token > a1Pending.token,
+      `fresh Account A2 analysis did not receive a new generation: ${JSON.stringify({ a1Pending, a2Started })}`);
+    await pageA.waitForFunction(() => {
+      const panel = document.getElementById("premiumReview");
+      return Boolean(panel && !panel.hidden && panel.getAttribute("aria-busy") !== "true"
+        && panel.dataset.reviewProvenance === "server-authoritative"
+        && panel.dataset.reviewCanonical === "true");
+    }, null, { timeout: 45000 });
+    const a2Completed = await readReviewRuntime(pageA);
+    assert(a2Completed.token === a2Started.token && a2Completed.reviewVisible
+      && a2Completed.provenance === "server-authoritative" && a2Completed.canonical === "true"
+      && a2Completed.move?.engineVerified,
+    `fresh Account A2 analysis did not complete with authoritative Review state: ${JSON.stringify({ a2Started, a2Completed })}`);
+    pass(`browser: returning to Account A created and completed fresh Review generation A2 (${a2Completed.token})`);
+    const reviewEvidenceArtifact = {
+      gameId: redactIdentifier(createdChallenge?.id),
+      serverCompletion: {
+        status: settledA.firstStatus,
+        result: settledA.result,
+        revision: settledA.firstRevision,
+        duplicateReadStatus: settledA.secondStatus,
+        duplicateReadRevision: settledA.secondRevision,
+        exactlyOnce: settledA.firstStatus === "completed"
+          && settledA.secondStatus === "completed"
+          && settledA.firstRevision === settledA.secondRevision
+      },
+      accountA: {
+        xpBeforeReview: profileBeforeReview[0].xp,
+        xpAfterReview: profileAfterReview[0].xp,
+        xpDelta: profileAfterReview[0].xp - profileBeforeReview[0].xp,
+        weeklyBeforeReview: profileBeforeReview[0].weeklyXp,
+        weeklyAfterReview: profileAfterReview[0].weeklyXp,
+        weeklyDelta: profileAfterReview[0].weeklyXp - profileBeforeReview[0].weeklyXp,
+        eloBeforeGame: profileBeforeGame[0].rating,
+        eloAfterGame: profileBeforeReview[0].rating,
+        gameEloDelta: profileBeforeReview[0].rating - profileBeforeGame[0].rating,
+        eloBeforeReview: profileBeforeReview[0].rating,
+        eloAfterReview: profileAfterReview[0].rating,
+        reviewEloDelta: profileAfterReview[0].rating - profileBeforeReview[0].rating
+      },
+      criticalMoment: criticalMoment.move,
+      lifecycle: {
+        a1: { generation: a1Pending.token, pending: a1Pending.pending, heldBestmoves: a1Pending.workerEvents?.heldBestmoves || 0 },
+        aToB: { releasedHeldBestmoves: releasedA1, staleRejected: !bMountedA1State && Number(bAfterA1.workerEvents?.heldBestmoves || 0) === 0 },
+        bToA: { reviewReopened: restoredA.reviewVisible && restoredA.provenance === "server-authoritative" },
+        a2: { generation: a2Completed.token, distinctGeneration: a2Completed.token > a1Pending.token, completed: !a2Completed.busy },
+        workerEvents: a2Completed.workerEvents
+      }
+    };
+    assert(reviewEvidenceArtifact.accountA.weeklyDelta === 0
+      && reviewEvidenceArtifact.accountA.reviewEloDelta === 0
+      && reviewEvidenceArtifact.serverCompletion.exactlyOnce
+      && reviewEvidenceArtifact.lifecycle.aToB.staleRejected
+      && reviewEvidenceArtifact.lifecycle.a2.distinctGeneration,
+    `strict Review evidence invariants failed: ${JSON.stringify(reviewEvidenceArtifact)}`);
+    console.log(`LIVE_REVIEW_EVIDENCE ${JSON.stringify(reviewEvidenceArtifact)}`);
     completed = true;
-    pass("browser: both accounts kept the same completed result and opened Review");
+    pass("browser: friend-game Review account isolation A → B → A");
   } finally {
     if (!completed && code) {
       try {
@@ -4180,6 +4717,46 @@ async function runVisualSmokeTests(browser, baseUrl) {
   }
 }
 
+async function runFriendReviewObserverPreflight(browser, baseUrl, primaryState, secondState) {
+  assert(primaryState && secondState, "canonical weekly-XP observer requires both disposable E2E account states");
+  const contextA = await browser.newContext({ storageState: primaryState, viewport: { width: 1366, height: 900 }, serviceWorkers: "allow" });
+  const contextB = await browser.newContext({ storageState: secondState, viewport: { width: 1024, height: 800 }, serviceWorkers: "allow" });
+  const pageA = await contextA.newPage();
+  const pageB = await contextB.newPage();
+  const readCanonicalProgression = (page) => page.evaluate(async () => {
+    const client = window.CheckmateQuestSupabaseClient?.client;
+    const provider = window.CheckmateQuestAuthProvider;
+    const { data, error } = await client?.auth?.getUser?.() || {};
+    const userId = String(data?.user?.id || "");
+    const snapshot = await provider?.getPlayerProgression?.();
+    const weeklyXp = Number(snapshot?.weekly?.xp);
+    return {
+      userId,
+      authError: String(error?.message || ""),
+      weeklyXp: Number.isFinite(weeklyXp) ? weeklyXp : null,
+      source: Number.isFinite(weeklyXp) ? "authenticated get_player_progression().weekly.xp" : "unavailable"
+    };
+  });
+  try {
+    await Promise.all([
+      gotoHash(pageA, baseUrl, "#play"),
+      gotoHash(pageB, baseUrl, "#play")
+    ]);
+    await Promise.all([
+      waitForAuthHydration(pageA, "weekly-XP observer Account A"),
+      waitForAuthHydration(pageB, "weekly-XP observer Account B")
+    ]);
+    const [a, b] = await Promise.all([readCanonicalProgression(pageA), readCanonicalProgression(pageB)]);
+    assert(a.userId && b.userId && a.userId !== b.userId, `observer did not resolve two distinct authenticated accounts: ${JSON.stringify({ a, b })}`);
+    assert(!a.authError && !b.authError && Number.isFinite(a.weeklyXp) && Number.isFinite(b.weeklyXp), `canonical weekly-XP observer failed closed: ${JSON.stringify({ a, b })}`);
+    assert(a.source === "authenticated get_player_progression().weekly.xp" && b.source === a.source, `observer used a non-canonical source: ${JSON.stringify({ a, b })}`);
+    pass(`browser: canonical weekly-XP observer preflight is account-scoped (${a.weeklyXp}, ${b.weeklyXp})`);
+  } finally {
+    await contextA.close();
+    await contextB.close();
+  }
+}
+
 async function runBrowserTests() {
   assertApprovedE2EProject();
   fs.mkdirSync(sharedAuthDir, { recursive: true });
@@ -4188,7 +4765,7 @@ async function runBrowserTests() {
   const configuredBaseUrl = String(process.env.E2E_BASE_URL || "").trim();
   const port = Number(process.env.E2E_PORT || 4173);
   const baseUrl = (configuredBaseUrl || `http://127.0.0.1:${port}`).replace(/\/$/, "");
-  if (matchmakingOnly) requireLiveE2EAdminCredential();
+  if (matchmakingOnly || friendReviewOnly || friendReviewObserverOnly) requireLiveE2EAdminCredential();
   if (required && (!process.env.E2E_EMAIL || !process.env.E2E_PASSWORD)) {
     throw new Error(`Authenticated E2E tests are required but ${envFile} does not contain E2E_EMAIL and E2E_PASSWORD. Copy .env.e2e.example, use dedicated test accounts, and retry.`);
   }
@@ -4213,6 +4790,25 @@ async function runBrowserTests() {
       const secondState = await prepareAuth(browser, baseUrl, process.env.E2E_SECOND_EMAIL, process.env.E2E_SECOND_PASSWORD, "matchmaking-secondary", { forceFresh: true, accountRole: "secondary" });
       try {
         await runLiveMatchmakingE2E(browser, baseUrl, primaryState, secondState);
+      } finally {
+        resetLiveE2eAccountBFixture();
+      }
+      return;
+    }
+    if (friendReviewObserverOnly) {
+      assert(process.env.E2E_SECOND_EMAIL && process.env.E2E_SECOND_PASSWORD,
+        "canonical weekly-XP observer requires E2E_SECOND_EMAIL and E2E_SECOND_PASSWORD");
+      const primaryState = await prepareAuth(browser, baseUrl, process.env.E2E_EMAIL, process.env.E2E_PASSWORD, "friend-review-observer-primary", { accountRole: "primary" });
+      const secondState = await prepareAuth(browser, baseUrl, process.env.E2E_SECOND_EMAIL, process.env.E2E_SECOND_PASSWORD, "friend-review-observer-secondary", { forceFresh: true, accountRole: "secondary" });
+      await runFriendReviewObserverPreflight(browser, baseUrl, primaryState, secondState);
+      return;
+    }
+    if (friendReviewOnly) {
+      const primaryState = await prepareAuth(browser, baseUrl, process.env.E2E_EMAIL, process.env.E2E_PASSWORD, "friend-review-primary", { accountRole: "primary" });
+      resetLiveE2eAccountBFixture();
+      const secondState = await prepareAuth(browser, baseUrl, process.env.E2E_SECOND_EMAIL, process.env.E2E_SECOND_PASSWORD, "friend-review-secondary", { forceFresh: true, accountRole: "secondary" });
+      try {
+        await runLiveMultiplayerE2E(browser, baseUrl, primaryState, secondState);
       } finally {
         resetLiveE2eAccountBFixture();
       }

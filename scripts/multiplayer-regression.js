@@ -343,7 +343,7 @@ async function run() {
   assert.match(e2eSource, /Account B received the real challenge notification/);
   assert.match(e2eSource, /Account B rendered the challenge notification/);
   assert.match(e2eSource, /Account A received the challenge-accepted notification/);
-  assert.match(e2eSource, /both accounts kept the same completed result and opened Review/);
+  assert.match(e2eSource, /both accounts (?:kept the same completed result and opened Review|opened the server-authoritative friend-game Review)/);
   assert.match(e2eSource, /fresh Account A\/B contexts resolved live Supabase sessions before multiplayer/);
   assert.match(e2eSource, /const waitForFriendStartReady = async/);
   assert.match(e2eSource, /waitForFriendStartReady\(pageA, code, "browser: Account A friend challenge state hydrated before Start"\)/);
@@ -372,7 +372,11 @@ async function run() {
   assert.match(packageSource, /"test:matchmaking-live"\s*:\s*"npm run test:environment &&/);
   assert.match(environmentGate, /BLOCKED\/ENVIRONMENT/);
   assert.match(environmentGate, /E2E_REALTIME_ENABLED/);
-  assert.match(environmentGate, /generatedPrimary/);
+  // The environment gate now delegates fixture identity and ownership to the
+  // shared run-scoped authority.  Keep this assertion tied to that contract;
+  // do not regress to the retired generatedPrimary shortcut.
+  assert.match(environmentGate, /validateConfiguredFixtureContract/);
+  assert.match(environmentGate, /assertApprovedE2EProject/);
   assert.match(environmentGate, /runProvisioning/);
   assert.match(environmentDocs, /npm run test:environment/);
   assert.match(environmentDocs, /production fixtures are forbidden|production.*forbidden/i);
@@ -438,6 +442,8 @@ async function run() {
   assert.match(appSource, /function friendChallengeStatusRank\(status\)/);
   assert.match(appSource, /const localNeedsAuthoritativeInvite/);
   assert.match(appSource, /let friendInviteHydrationInFlight = false/);
+  assert.match(appSource, /const freshCompletedHydration = remote\.status === "completed"[\s\S]{0,180}completedGameSignature = ""[\s\S]{0,120}postGameDecisionPgn = ""/,
+    "a completed friend result rehydrated after an account boundary must reopen the post-game decision without weakening duplicate-result idempotency");
   assert.match(appSource, /if \(friendChallengeRefreshPromise\) \{[\s\S]{0,220}friendChallengeRefreshQueued = true/);
   assert.match(appSource, /friendInviteHydrationQueued = true/);
   assert.match(appSource, /if \(location\.hash\.includes\("challenge="\)\) \{[\s\S]{0,700}inviteNeedsAuthoritativeRefresh[\s\S]{0,180}void applyFriendInviteFromHash\(\);/);
