@@ -93,7 +93,10 @@ check("no canonical snapshot is a safe unavailable state", () => {
 check("missing authoritative Elo cannot use a local rating", () => {
   const result = productionModel({ progression: base(), profileRating: null });
   assert.strictEqual(result.elo, null);
-  assert.doesNotMatch(app.slice(app.indexOf("const trainingHub"), app.indexOf("const weeklySummaryEnabled")), /getLearnerGameRating|gameStats/);
+  const ratingStart = app.indexOf("const mainRating = document.getElementById(\"homeMainRating\")");
+  const ratingEnd = app.indexOf("renderHomeRecentGames();", ratingStart);
+  assert(ratingStart >= 0 && ratingEnd > ratingStart, "could not locate Home rating projection");
+  assert.doesNotMatch(app.slice(ratingStart, ratingEnd), /getLearnerGameRating|gameStats/);
 });
 
 check("unfinished Daily is the first recommendation", () => {
