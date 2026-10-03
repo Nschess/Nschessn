@@ -252,6 +252,19 @@ async function runPresentationAcceptance(browser) {
         report("missing authoritative Elo", "— rendered; no local rating was supplied");
       } finally { await context.close(); }
     }
+
+    {
+      const { context, page } = await newFixturePage(browser, { width: 1366, height: 900 }, {
+        account: account("no-accuracy", 1460),
+        progression: progression({ puzzleAttempts: 0, puzzleCorrect: 0, puzzleFailed: 0, puzzleAccuracy: null })
+      });
+      try {
+        await waitForHub(page, "Daily 0/3");
+        assert.equal(await page.locator("#homePuzzleAccuracy").textContent(), "—", "missing canonical accuracy was rendered as a percentage");
+        assert.match(await page.locator("#homePuzzleAccuracy").getAttribute("title"), /Solve a puzzle to establish accuracy/i);
+        report("unavailable canonical accuracy", "— rendered before a verified attempt; no fabricated precision");
+      } finally { await context.close(); }
+    }
   }
 
   const scenarioCases = [
@@ -299,6 +312,10 @@ async function runPresentationAcceptance(browser) {
       await page.evaluate((value) => window.__trainingHubBrowserFixture.switchAccount(value), initial);
       await page.waitForFunction(() => document.querySelector("#homeTrainingDaily")?.textContent === "Daily 1/3", null, { timeout: 10000 });
       assert.match(await page.locator("#homeTrainingMomentum").textContent(), /^1450 Elo · 33 XP this week/, "Account A did not restore canonical Hub data");
+      assert.match(await page.locator("#homeSessionRitual").getAttribute("aria-label"), /Daily goal progress 1\/3/);
+      assert.match(await page.locator("#homeSessionRitual").textContent(), /Complete · 1\/3/);
+      assert.equal(await page.locator("#homeSessionRitual .home-session-ritual-item").evaluate((element) => element.tagName), "DIV", "completed Daily ritual remained a replay link");
+      assert.equal(await page.locator("#homeSessionRitual .home-session-ritual-item").getAttribute("href"), null, "completed Daily ritual still routes back to the assignment");
       report("account switch", "A → B → A replaced then restored only each fixture's canonical Hub state");
       report("Daily complete + 1/3", "visible as complete and never promoted as a repeat Daily action");
     } finally { await context.close(); }

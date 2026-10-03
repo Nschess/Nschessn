@@ -15644,23 +15644,27 @@
       const ritual = document.getElementById("homeSessionRitual");
       if (ritual) {
         const ritualLabel = trainingHubReady
-          ? `Today’s ritual: ${daily.doneCount} of ${daily.goals.length} complete`
+          ? daily.complete
+            ? `Today’s verified Daily Puzzle is complete · Daily goal progress ${daily.goals[0]?.progress || "—"}`
+            : `Today’s verified Daily Puzzle: ${daily.goals[0]?.progress || "—"}`
           : authenticated
             ? "Today’s ritual: canonical progress is loading"
             : "Today’s ritual: sign in to personalize";
         ritual.setAttribute("aria-label", ritualLabel);
         ritual.replaceChildren(...daily.goals.map((goal, index) => {
-          const link = document.createElement("a");
+          const link = document.createElement(goal.done ? "div" : "a");
           link.className = `home-session-ritual-item${goal.done ? " is-done" : ""}`;
-          link.href = goal.href;
-          link.setAttribute("aria-label", `${goal.label}: ${goal.done ? "complete" : goal.progress}`);
-          if (goal.key === "puzzles" && goal.href !== "#login") { link.dataset.homeAction = "puzzle-plan"; link.dataset.homePlan = "adaptive"; }
-          if (goal.key === "game") { link.dataset.siteTab = "play"; link.dataset.sitePanel = "play"; }
-          link.addEventListener("click", () => trackProductSignal("daily_ritual_opened", { focus: goal.key }));
+          link.setAttribute("aria-label", `${goal.label}: ${goal.done ? `complete · Daily goal ${goal.progress}` : goal.progress}`);
+          if (!goal.done) {
+            link.href = goal.href;
+            if (goal.key === "puzzles" && goal.href !== "#login") { link.dataset.homeAction = "puzzle-plan"; link.dataset.homePlan = "adaptive"; }
+            if (goal.key === "game") { link.dataset.siteTab = "play"; link.dataset.sitePanel = "play"; }
+            link.addEventListener("click", () => trackProductSignal("daily_ritual_opened", { focus: goal.key }));
+          }
           const marker = createBookText("span", "home-session-ritual-mark", goal.done ? "✓" : String(index + 1));
           const copy = document.createElement("span");
           copy.className = "home-session-ritual-copy";
-          copy.append(createBookText("strong", "", goal.label), createBookText("small", "", goal.done ? "Done" : goal.progress));
+          copy.append(createBookText("strong", "", goal.label), createBookText("small", "", goal.done ? `Complete · ${goal.progress}` : goal.progress));
           link.append(marker, copy);
           return link;
         }));
@@ -15716,7 +15720,7 @@
       }
       if (rewardText) {
         rewardText.textContent = trainingHubReady
-          ? "Daily Puzzle complete · canonical progress saved."
+          ? `Daily Puzzle complete · canonical result saved · goal progress ${trainingHub.daily.puzzles}/${trainingHub.daily.target}.`
           : daily.claimed
           ? `Mission streak ${daily.streak} days - 50 XP and 50 coins added.`
           : "Daily missions complete - your 50 XP and 50 coin reward is ready.";
@@ -16470,10 +16474,19 @@
       setHomeStat("homeXp", canonicalProgress ? `${formatProfileNumber(canonicalProgress.xp)} XP` : "—", canonicalProgress ? `${lessonCount} lessons done` : authenticated ? "Progression is loading." : "Sign in to track XP.");
       const homePuzzleAccuracy = document.getElementById("homePuzzleAccuracy");
       if (homePuzzleAccuracy) {
-        homePuzzleAccuracy.textContent = canonicalProgress?.puzzleAttempts ? `${canonicalProgress.puzzleAccuracy}%` : "—";
-        homePuzzleAccuracy.title = canonicalProgress?.puzzleAttempts
+        const puzzleAttempts = Number(canonicalProgress?.puzzleAttempts);
+        const puzzleAccuracy = Number(canonicalProgress?.puzzleAccuracy);
+        const hasPuzzleAccuracy = Number.isFinite(puzzleAttempts)
+          && puzzleAttempts > 0
+          && Number.isFinite(puzzleAccuracy)
+          && puzzleAccuracy >= 0
+          && puzzleAccuracy <= 100;
+        homePuzzleAccuracy.textContent = hasPuzzleAccuracy ? `${Math.round(puzzleAccuracy)}%` : "—";
+        homePuzzleAccuracy.title = hasPuzzleAccuracy
           ? "Based on server-settled puzzle attempts."
-          : "Solve a puzzle to establish accuracy.";
+          : puzzleAttempts > 0
+            ? "Puzzle accuracy is unavailable in the canonical snapshot."
+            : "Solve a puzzle to establish accuracy.";
       }
       const mainRating = document.getElementById("homeMainRating");
       const mainRatingMeta = document.getElementById("homeMainRatingMeta");
@@ -16509,8 +16522,8 @@
           continueAction.dataset.siteTab = "play";
           continueAction.dataset.sitePanel = "play";
           continueAction.dataset.homeAction = "continue-review";
-          continueTitle.textContent = "Review last game";
-          continueNote.textContent = "Open your latest analysis";
+          continueTitle.textContent = "Open saved review";
+          continueNote.textContent = "Saved on this device · review only";
         } else {
           continueAction.href = "#bots";
           continueAction.dataset.siteTab = "bots";

@@ -112,6 +112,14 @@ check("all canonical loop fields remain presentation-ready", () => {
   assert.strictEqual(result.daily.remaining, 1);
 });
 
+check("Home keeps unavailable accuracy truthful when attempts exist without a canonical percentage", () => {
+  assert.match(homeRenderer, /const puzzleAttempts = Number\(canonicalProgress\?\.puzzleAttempts\);/);
+  assert.match(homeRenderer, /const puzzleAccuracy = Number\(canonicalProgress\?\.puzzleAccuracy\);/);
+  assert.match(homeRenderer, /hasPuzzleAccuracy = Number\.isFinite\(puzzleAttempts\)[\s\S]*?puzzleAccuracy >= 0[\s\S]*?puzzleAccuracy <= 100/);
+  assert.match(homeRenderer, /homePuzzleAccuracy\.textContent = hasPuzzleAccuracy \? `\$\{Math\.round\(puzzleAccuracy\)\}%` : "—"/);
+  assert.match(homeRenderer, /Puzzle accuracy is unavailable in the canonical snapshot/);
+});
+
 check("server catalog and client lesson path remain exactly aligned", () => {
   assert.strictEqual(supportedIds.length, 68);
   assert.strictEqual(new Set(supportedIds).size, 68);
@@ -150,10 +158,20 @@ check("Home Elo uses the authoritative profile rating only", () => {
 
 check("Daily completion and canonical progression remain server-owned", () => {
   assert.match(sessionRenderer, /trainingHub\.daily\.completed/);
-  assert.match(sessionRenderer, /Daily Puzzle complete · canonical progress saved/);
+  assert.match(sessionRenderer, /Daily Puzzle complete · canonical result saved · goal progress/);
+  assert.match(sessionRenderer, /Today’s verified Daily Puzzle is complete · Daily goal progress/);
+  assert.match(sessionRenderer, /complete · Daily goal \$\{goal\.progress\}/);
+  assert.match(sessionRenderer, /document\.createElement\(goal\.done \? "div" : "a"\)/);
+  assert.match(sessionRenderer, /if \(!goal\.done\) \{[\s\S]*?link\.href = goal\.href/);
   assert.match(app, /submit_daily_puzzle_move/);
   assert.match(app, /refreshPlayerProgression/);
   assert.match(app, /playerProgressionEpoch/);
+});
+
+check("Saved Review copy is explicitly local and cannot masquerade as canonical history", () => {
+  assert.match(homeRenderer, /continueTitle\.textContent = "Open saved review"/);
+  assert.match(homeRenderer, /continueNote\.textContent = "Saved on this device · review only"/);
+  assert.match(homeRenderer, /const latestReadyReview = authenticated \? matchReviews\.find/);
 });
 
 check("Home exposes one compact Training Hub surface", () => {
