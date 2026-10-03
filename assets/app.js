@@ -1532,6 +1532,12 @@
           actions.dataset.boardStageActions = "true";
           stage.append(actions);
         }
+        // Review and the static Play shell own their route-specific action
+        // rail styling. Apply the shared primitive only to dynamically
+        // created rails so Review does not inherit the normal-play geometry.
+        if (!actions.classList.contains("play-lobby-board-actions")) {
+          actions.classList.add("interactive-board-actions");
+        }
         let fullscreen = actions.querySelector("[data-board-fullscreen-action]");
         if (!fullscreen || fullscreen.tagName !== "BUTTON") {
           fullscreen?.remove();
@@ -1541,6 +1547,9 @@
           fullscreen.dataset.boardFullscreenAction = surface === "coach" ? "play" : surface;
           fullscreen.innerHTML = '<span aria-hidden="true">⛶</span><span data-board-fullscreen-label>Fullscreen</span>';
           actions.append(fullscreen);
+        }
+        if (!actions.classList.contains("play-lobby-board-actions")) {
+          fullscreen.classList.add("interactive-board-fullscreen-button");
         }
         fullscreen.title = "Fullscreen — focus on your game";
         fullscreen.setAttribute("aria-label", "Fullscreen — focus on your game");
@@ -1552,6 +1561,9 @@
           settings.dataset.boardSettingsAction = surface === "coach" ? "play" : surface;
           settings.innerHTML = '<span aria-hidden="true">⚙</span>';
           actions.append(settings);
+        }
+        if (!actions.classList.contains("play-lobby-board-actions")) {
+          settings.classList.add("interactive-board-settings-button");
         }
         settings.title = "Board controls";
         settings.setAttribute("aria-label", "Board controls");
@@ -23032,10 +23044,13 @@
       else playWorkspace?.removeAttribute("inert");
     }
 
-    function hidePostGameDecision() {
+    let postGameDecisionReturnFocus = null;
+    function hidePostGameDecision({ restoreFocus = true } = {}) {
       const dialog = getPostGameDecisionDialog();
       dialog?.setAttribute("hidden", "");
       setPostGameDecisionModalState(false);
+      if (restoreFocus) postGameDecisionReturnFocus?.focus?.({ preventScroll: true });
+      postGameDecisionReturnFocus = null;
     }
 
     function showPostGameDecision() {
@@ -23045,6 +23060,7 @@
       const alreadyShown = Boolean(pgn) && postGameDecisionPgn === pgn;
       if (pgn) postGameDecisionPgn = pgn;
       if (alreadyShown) return;
+      postGameDecisionReturnFocus = document.activeElement;
       dialog.hidden = false;
       setPostGameDecisionModalState(true);
       window.requestAnimationFrame(() => {
@@ -27098,6 +27114,7 @@
       });
       dialog.addEventListener("click", (event) => { if (event.target === dialog) closeResignConfirmation(); });
       document.addEventListener("keydown", (event) => {
+        if (!dialog.hidden && trapDialogFocus(event, dialog)) return;
         if (event.key === "Escape" && !dialog.hidden) {
           event.preventDefault();
           closeResignConfirmation();
@@ -30445,6 +30462,18 @@
         hidePostGameDecision();
         openPostGameReview();
       });
+      const postGameDecisionDialog = document.getElementById("postGameDecision");
+      if (postGameDecisionDialog && !postGameDecisionDialog.dataset.accessibilityReady) {
+        postGameDecisionDialog.dataset.accessibilityReady = "true";
+        document.addEventListener("keydown", (event) => {
+          if (postGameDecisionDialog.hidden) return;
+          if (trapDialogFocus(event, postGameDecisionDialog)) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            hidePostGameDecision();
+          }
+        });
+      }
       document.getElementById("postGameNextBot")?.addEventListener("click", playNextCoachOpponent);
       document.getElementById("postGameNew")?.addEventListener("click", () => {
         startSoloCoachGame();

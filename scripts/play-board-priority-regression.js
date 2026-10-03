@@ -210,6 +210,10 @@ async function main() {
         assert.equal(layout.fullscreen, false, `${width}x${height}: normal layout unexpectedly entered fullscreen.`);
         assert(layout.fullscreenAction && layout.fullscreenAction.width > 0 && layout.fullscreenAction.height > 0,
           `${width}x${height}: active Play fullscreen control is not rendered: ${JSON.stringify(layout)}.`);
+        if (width <= 700) {
+          assert(layout.fullscreenAction.width >= 43.5 && layout.fullscreenAction.height >= 43.5,
+            `${width}x${height}: fullscreen control missed the 44px touch target: ${JSON.stringify(layout)}.`);
+        }
         assert.match(layout.fullscreenActionTitle, /Fullscreen/i,
           `${width}x${height}: active Play fullscreen control is missing its accessible tooltip: ${JSON.stringify(layout)}.`);
         assert.match(layout.fullscreenActionLabel, /Fullscreen/i,

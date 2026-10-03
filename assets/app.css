@@ -19856,6 +19856,19 @@
       .nav-mobile-panel { top: 64px; right: 9px; left: 9px; grid-template-columns: 1fr; }
     }
 
+    /* Preserve comfortable hit areas on touch layouts while keeping the
+       compact icon visuals and header hierarchy intact. */
+    @media (max-width: 760px) {
+      .nav-coin-chip,
+      .nav-icon-button {
+        min-width: 44px;
+        min-height: 44px;
+      }
+
+      .nav-icon-button { width: 44px; }
+      .nav-utilities .player-flex-chip { min-height: 44px; }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .nav-coin-chip,
       .nav-icon-button { transition: none; }
@@ -39150,8 +39163,8 @@ body.name-effects-off .site-header .nav-utilities .player-flex-name.player-ident
   position: absolute;
   inset: 50% 7px auto auto;
   display: grid;
-  width: 26px;
-  height: 26px;
+  width: 44px;
+  height: 44px;
   place-items: center;
   padding: 0;
   border: 0;
@@ -39189,8 +39202,8 @@ body.name-effects-off .site-header .nav-utilities .player-flex-name.player-ident
 }
 
 #bots .ai-bot-reset {
-  min-height: 28px;
-  padding: 4px 8px;
+  min-height: 44px;
+  padding: 6px 12px;
   border: 0;
   border-radius: 7px;
   color: var(--cq-accent-tertiary, #65e7f7);
@@ -39294,8 +39307,8 @@ body.name-effects-off .site-header .nav-utilities .player-flex-name.player-ident
   grid-column: 3;
   grid-row: 1 / 3;
   align-self: center;
-  min-width: 56px;
-  min-height: 33px;
+  min-width: 72px;
+  min-height: 44px;
   padding-inline: 9px;
 }
 
@@ -42929,11 +42942,11 @@ body:not(.site-tab-mode) #top > .home-feature-strip .home-feature-card {
 
 @media (max-width: 699px) {
   .interactive-board-sizing-stage {
-    padding-block-end: 44px !important;
+    padding-block-end: 52px !important;
   }
 
   .interactive-board-actions {
-    inset: auto 0 -44px auto;
+    inset: auto 0 -52px auto;
     flex-direction: row;
     inline-size: auto;
     transform: none;
@@ -42948,7 +42961,12 @@ body:not(.site-tab-mode) #top > .home-feature-strip .home-feature-card {
   }
 
   .interactive-board-resize-handle::before { inset: 15px 3px 3px 15px !important; }
-  .interactive-board-fullscreen-button { min-block-size: 34px; }
+  .interactive-board-fullscreen-button,
+  .interactive-board-settings-button {
+    inline-size: 44px;
+    block-size: 44px;
+    min-block-size: 44px;
+  }
   .interactive-board-discovery { inset-inline-end: 64px; inset-block-end: 8px; max-inline-size: min(220px, calc(100% - 88px)); }
 }
 
@@ -43738,4 +43756,44 @@ body.friend-challenge-mode #play :is(
   .friend-match-actions .button
 ) {
   min-height: 44px;
+}
+
+/* Accessibility quality baseline: preserve compact card visuals while the
+   actual interactive hit areas remain comfortable on touch devices. */
+#bots .ai-bot-card > .button {
+  min-width: 72px;
+  min-height: 44px;
+  padding-inline: 10px;
+}
+
+#bots .ai-bot-clear {
+  width: 44px;
+  height: 44px;
+}
+
+#bots .ai-bot-reset {
+  min-height: 44px;
+  padding-inline: 12px;
+}
+
+@media (max-width: 760px) {
+  .nav-coin-chip,
+  .nav-icon-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .nav-icon-button { width: 44px; }
+  .nav-utilities .player-flex-chip { min-height: 44px; }
+}
+
+@media (max-width: 699px) {
+  .interactive-board-sizing-stage { padding-block-end: 52px !important; }
+  .interactive-board-actions { inset-block-end: -52px; }
+  .interactive-board-fullscreen-button,
+  .interactive-board-settings-button {
+    inline-size: 44px;
+    block-size: 44px;
+    min-block-size: 44px;
+  }
 }
