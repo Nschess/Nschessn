@@ -122,12 +122,23 @@ check("signed-out and loading Home states do not claim local progress", () => {
   assert.match(sessionRenderer, /Sign in to track canonical progress and get a focused next step/);
   assert.match(sessionRenderer, /Signed out · canonical progress unavailable/);
   assert.match(sessionRenderer, /Sign in to track/);
+  assert.match(sessionRenderer, /Today’s ritual: sign in to personalize/);
+  assert.match(sessionRenderer, /Today’s ritual: canonical progress is loading/);
   assert.match(sessionRenderer, /authenticated \? "Canonical progress is loading" : "Sign in to load progress"/);
   assert.doesNotMatch(sessionRenderer, /: getDailyGoalsProgress\(\)/);
   assert.match(homeRenderer, /dailyGoal\.textContent = "Daily: —"/);
   assert.match(homeRenderer, /Sign in to track Daily progress/);
   assert.match(homeRenderer, /Sign in to track verified progress/);
   assert.match(homeRenderer, /Sign in to track XP/);
+  assert.match(homeRenderer, /const currentStreak = canonicalProgress \? canonicalProgress\.streak : null/);
+  assert.match(homeRenderer, /currentStreak === null \? "—"/);
+  assert.match(homeRenderer, /Sign in to track your streak/);
+});
+
+check("Home keeps canonical progress metrics balanced on desktop and mobile", () => {
+  const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+  assert.match(css, /home-progress-stats\s*\{\s*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
+  assert.match(css, /@media \(max-width: 900px\)[\s\S]*?home-progress-stats\s*\{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
 });
 
 check("Home Elo uses the authoritative profile rating only", () => {

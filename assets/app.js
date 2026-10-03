@@ -15631,7 +15631,12 @@
           : { doneCount: 0, goals: [{ key: "puzzles", label: "Daily Puzzle", href: "#login", done: false, value: 0, target: 3, progress: "Sign in to track" }], complete: false, claimed: false, streak: 0 };
       const ritual = document.getElementById("homeSessionRitual");
       if (ritual) {
-        ritual.setAttribute("aria-label", `Today’s ritual: ${daily.doneCount} of ${daily.goals.length} complete`);
+        const ritualLabel = trainingHubReady
+          ? `Today’s ritual: ${daily.doneCount} of ${daily.goals.length} complete`
+          : authenticated
+            ? "Today’s ritual: canonical progress is loading"
+            : "Today’s ritual: sign in to personalize";
+        ritual.setAttribute("aria-label", ritualLabel);
         ritual.replaceChildren(...daily.goals.map((goal, index) => {
           const link = document.createElement("a");
           link.className = `home-session-ritual-item${goal.done ? " is-done" : ""}`;
@@ -16370,7 +16375,9 @@
             : { skill: "Training rhythm", weaknessKey: "tactics", practice: "keep your verified puzzle streak moving", related: "Daily puzzle", href: "#puzzles" })
         : { skill: "Daily puzzle", weaknessKey: "tactics", practice: "solve a verified puzzle", related: "Daily puzzle", href: "#puzzles" };
       const profileName = authenticated ? String(profileSnapshot?.name || readLearnerProfile().name || "").trim() : "";
-      const currentStreak = canonicalProgress?.streak ?? 0;
+      // A zero streak is meaningful for an authenticated canonical snapshot,
+      // but signed-out/loading states must not present it as player progress.
+      const currentStreak = canonicalProgress ? canonicalProgress.streak : null;
       const unlockedSkills = [];
       const learningMinutes = canonicalProgress ? Math.round((canonicalProgress.puzzleAttempts * 0.75) + (lessonCount * 3)) : 0;
       const latestReadyReview = authenticated ? matchReviews.find((review) => review?.moves?.length && review?.summary) : null;
@@ -16443,7 +16450,9 @@
       }
       setHomeStat("homeGamesPlayed", formatProfileNumber(safeGameStats.played), safeGameStats.played ? `${safeGameStats.wins || 0} wins recorded` : "Play one friendly AI game to start this stat.");
       setHomeStat("homeThemesMastered", canonicalProgress ? "—" : "—", "Theme milestones are not claimed until their server catalog is available.");
-      setHomeStat("homeStreak", `${formatProfileNumber(currentStreak)} days`, currentStreak ? "Keep the tiny daily habit alive." : "Finish one daily puzzle to start a streak.");
+      setHomeStat("homeStreak", currentStreak === null ? "—" : `${formatProfileNumber(currentStreak)} days`, currentStreak === null
+        ? (authenticated ? "Progression is loading." : "Sign in to track your streak.")
+        : currentStreak ? "Keep the tiny daily habit alive." : "Finish one daily puzzle to start a streak.");
       setHomeStat("homeLearningTime", formatLearningTime(learningMinutes), "Estimated from completed lessons, puzzles, attempts, and games.");
       setHomeStat("homeSkillsUnlocked", canonicalProgress ? "—" : "—", "Skill milestones are not claimed until their server catalog is available.");
       setHomeStat("homeXp", canonicalProgress ? `${formatProfileNumber(canonicalProgress.xp)} XP` : "—", canonicalProgress ? `${lessonCount} lessons done` : authenticated ? "Progression is loading." : "Sign in to track XP.");

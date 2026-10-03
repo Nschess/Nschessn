@@ -40932,6 +40932,18 @@ body:not(.site-tab-mode) #top > .home-command-deck .hero-logic-cache { display: 
   body:not(.site-tab-mode) #top > .home-command-deck .home-continue-card { transition: none; }
 }
 
+/* Keep the four canonical progress signals on one balanced desktop row and
+   use a readable two-column rhythm on narrow screens. */
+body:not(.site-tab-mode) #top > .home-command-deck .home-progress-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 900px) {
+  body:not(.site-tab-mode) #top > .home-command-deck .home-progress-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 body:not(.site-tab-mode) #top > .home-feature-strip,
 body:not(.site-tab-mode) #top > .home-lower-dashboard {
   display: block !important;
