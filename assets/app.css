@@ -39010,6 +39010,68 @@ body.name-effects-off .site-header .nav-utilities .player-flex-name.player-ident
   inline-size: min(100%, var(--interactive-board-size));
 }
 
+/* The turn/status signal belongs next to the board, not inside collapsed
+   setup controls. It is deliberately compact so the board remains primary. */
+.play-live-status {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  inline-size: min(100%, var(--interactive-board-size, 720px));
+  margin: 0 auto 8px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--cq-accent-secondary, #7650ed) 38%, var(--cq-border, rgba(148, 163, 184, .22)));
+  border-radius: 12px;
+  color: var(--cq-text-primary, #f5f7ff);
+  background: color-mix(in srgb, var(--cq-surface-panel, #101a2d) 88%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+
+.play-live-status[hidden] { display: none; }
+
+.play-live-status-mark {
+  inline-size: 9px;
+  block-size: 9px;
+  border-radius: 50%;
+  background: var(--cq-accent-primary, #e7b65d);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--cq-accent-primary, #e7b65d) 15%, transparent);
+}
+
+.play-live-status.is-your-turn .play-live-status-mark {
+  background: #6ee7b7;
+  box-shadow: 0 0 0 4px rgba(110, 231, 183, .14);
+}
+
+.play-live-status.is-thinking .play-live-status-mark {
+  background: #9b8cff;
+  box-shadow: 0 0 0 4px rgba(155, 140, 255, .14);
+}
+
+.play-live-status.is-complete .play-live-status-mark {
+  background: #8bd5ff;
+  box-shadow: 0 0 0 4px rgba(139, 213, 255, .14);
+}
+
+.play-live-status-copy {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.play-live-status-copy strong,
+.play-live-status-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.play-live-status-copy strong { font-size: .82rem; letter-spacing: .02em; }
+.play-live-status-copy small { color: var(--cq-text-muted, #aab7ce); font-size: .72rem; }
+
+@media (max-width: 900px) {
+  .play-live-status { inline-size: calc(100% - 12px); }
+}
+
 @media (max-width: 620px) {
   .interactive-board-sizing-stage {
     max-inline-size: calc(100% - 12px) !important;
@@ -42956,6 +43018,17 @@ html body #play:not(.is-review-mode) .match-board-column:fullscreen > .play-bott
 
 html body #play:not(.is-review-mode) .match-board-column:fullscreen > :not(.ai-player-card):not(.match-player-card):not(.play-board-wrap):not(.play-bottom-actionbar) {
   display: none !important;
+}
+
+/* The drag preview is appended to the fullscreen host so it remains in the
+   native top layer. Keep it visible while the generic fullscreen cleanup
+   hides utility children; without this exception the pointer state continues
+   to update but the held piece disappears during a fullscreen drag. */
+html body #play:not(.is-review-mode) .match-board-column:fullscreen >
+  :not(.ai-player-card):not(.match-player-card):not(.play-board-wrap):not(.play-bottom-actionbar).board-drag-ghost {
+  display: block !important;
+  position: fixed !important;
+  pointer-events: none !important;
 }
 
 html body #play:not(.is-review-mode) .match-board-column:fullscreen .interactive-board-sizing-stage {

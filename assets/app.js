@@ -465,8 +465,8 @@
           if (Math.abs(rect.width - state.ghostWidth) < 0.1 && Math.abs(rect.height - state.ghostHeight) < 0.1) return;
           state.ghostWidth = rect.width;
           state.ghostHeight = rect.height;
-          state.ghost.style.width = `${rect.width}px`;
-          state.ghost.style.height = `${rect.height}px`;
+          state.ghost.style.setProperty("width", `${rect.width}px`, "important");
+          state.ghost.style.setProperty("height", `${rect.height}px`, "important");
         };
         const positionGhost = () => {
           state.ghostFrame = 0;
@@ -503,8 +503,8 @@
           ghost.style.position = "fixed";
           ghost.style.left = "0";
           ghost.style.top = "0";
-          ghost.style.width = `${rect.width}px`;
-          ghost.style.height = `${rect.height}px`;
+          ghost.style.setProperty("width", `${rect.width}px`, "important");
+          ghost.style.setProperty("height", `${rect.height}px`, "important");
           ghost.style.minWidth = "0";
           ghost.style.minHeight = "0";
           ghost.style.maxWidth = "none";
@@ -23711,6 +23711,31 @@
       } else {
         statusBadge.textContent = coachBotPaused ? "Free play" : isCoachCheck() ? "Check" : "Playing";
         coach.textContent = coachMessage;
+      }
+      const liveStatus = document.getElementById("playLiveStatus");
+      const liveStatusTitle = document.getElementById("playLiveStatusTitle");
+      const liveStatusDetail = document.getElementById("playLiveStatusDetail");
+      if (liveStatus && liveStatusTitle && liveStatusDetail) {
+        const yourTurn = !waitingForSetup && !gameFinished && !coachThinking && coachGame.turn() === coachPlayerColor;
+        const statusTitle = waitingForSetup
+          ? "Ready to play"
+          : gameFinished
+            ? statusBadge.textContent || "Game complete"
+            : coachThinking
+              ? "Opponent is thinking"
+              : yourTurn
+                ? "Your turn"
+                : `${turn} to move`;
+        liveStatus.hidden = waitingForSetup;
+        liveStatusTitle.textContent = statusTitle;
+        liveStatusDetail.textContent = gameFinished
+          ? `${statusBadge.textContent || "Game complete"}. Review the game or start another.`
+          : coachThinking
+            ? coachMessage
+            : coachMessage || `${turn} to move.`;
+        liveStatus.classList.toggle("is-your-turn", yourTurn);
+        liveStatus.classList.toggle("is-thinking", Boolean(coachThinking));
+        liveStatus.classList.toggle("is-complete", Boolean(gameFinished));
       }
       coach.textContent = coachMemoryLine(coach.textContent);
       if (gameFinished) playCoachEndSound(isMate, Boolean(terminalOutcome?.result === "draw" || isDrawn));
