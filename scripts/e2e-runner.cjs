@@ -1111,6 +1111,8 @@ async function checkVisualSnapshot(page, name, selector = ".site-header") {
     }
   ` });
   await page.evaluate(() => document.documentElement.classList.add("e2e-visual-stable"));
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.mouse.move(0, 0);
   // Font rasterization can settle after the DOM has reached the visual route;
   // wait for the browser's own font promise and two paint frames instead of
   // accepting a new baseline for a handful of anti-aliased glyph pixels.
