@@ -1,4 +1,4 @@
-name: Deploy GitHub Pages
+name: Verify static GitHub Pages artifact (not deployed)
 
 on:
   push:
@@ -7,18 +7,13 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: static-pages-artifact
   cancel-in-progress: true
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  verify-static-artifact:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,9 +23,3 @@ jobs:
       - run: node scripts/verify-site.js
       - run: node scripts/build-pages.js
       - run: node scripts/check-deploy-assets.js dist
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-      - id: deployment
-        uses: actions/deploy-pages@v4

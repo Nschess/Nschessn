@@ -11,6 +11,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { chromium } = require("playwright");
+const { launchChromium } = require("./playwright-runtime.cjs");
 const { installOfflineSupabaseFixture } = require("./e2e-runtime-fixtures.cjs");
 
 const root = path.resolve(__dirname, "..");
@@ -779,15 +780,16 @@ async function main() {
     env: { ...process.env, E2E_PORT: String(port) },
     stdio: ["ignore", "ignore", "pipe"]
   });
-  const browser = await chromium.launch({ headless: true });
+  let browser = null;
   try {
+    browser = await launchChromium(chromium, { headless: true });
     await waitForServer();
     const fullscreenMeasurements = await runFullscreenResponsiveContract(browser);
     await runRuntimeContract(browser);
     await runResponsiveBoardContract(browser);
     process.stdout.write(`PASS board sizing and local chess runtime regression ${JSON.stringify(fullscreenMeasurements)}\n`);
   } finally {
-    await browser.close();
+    if (browser) await browser.close();
     server.kill();
   }
 }

@@ -30843,7 +30843,6 @@
       },
       store: setupStore,
       settings: setupSettingsPage,
-      admin: setupAdminPanel,
       tutorial: setupBeginnerTutorial,
       academy: setupAcademy,
       paths: () => {
@@ -30908,7 +30907,6 @@
       books: "books",
       leaderboards: "leaderboards",
       plan: "plan",
-      admin: "admin"
     });
     const routeModulePromises = new Map();
     let routeModuleActivationGeneration = 0;
@@ -31088,7 +31086,7 @@
         const rawHash = String(hashValue || "").replace(/^#/, "");
         const cleanHash = rawHash.split("?")[0];
         if (!cleanHash || cleanHash === "top") return null;
-        if (cleanHash === "admin") return { tab: "admin", panel: "admin", focus: "admin" };
+        if (cleanHash === "admin") return null;
         if (cleanHash === "friends") return { tab: "friends", panel: "friends", focus: "friends" };
         if (cleanHash.startsWith("profile-")) {
           let profileId = cleanHash.slice("profile-".length);

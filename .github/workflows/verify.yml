@@ -19,9 +19,31 @@ jobs:
       - name: Offline E2E safety (no project or credentials)
         run: npm run test:e2e-safety
       - run: node scripts/verify-site.js
-      - run: node --check api/_supabase.js && node --check api/auth-config.js && node --check api/health.js && node --check api/leaderboard.js
+      - run: node --check api/_supabase.js && node --check api/auth-config.js && node --check api/health.js && node --check api/leaderboard.js && node --check api/account-delete.js
+      - name: Public beta Admin route boundary
+        run: node scripts/public-admin-beta-regression.cjs
+      - name: Server API behavior contracts (network stubbed)
+        run: node scripts/api-release-regression.cjs
+      - name: Auth logout lifecycle regression
+        run: node scripts/auth-logout-regression.js
       - run: node scripts/build-pages.js
       - run: node scripts/check-deploy-assets.js dist
+
+  browser-regressions:
+    name: Browser lifecycle and layout regressions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Public-beta Admin route browser regression
+        run: node scripts/public-admin-beta-browser-regression.cjs
+      - name: Review fullscreen stability
+        run: node scripts/review-fullscreen-regression.js
 
   stability-gate:
     name: Live Stability Gate
@@ -52,4 +74,6 @@ jobs:
       - name: Validate live test environment
         run: npm run test:environment
       - name: Run live matchmaking Stability Gate
-        run: npm run test:matchmaking-live
+        # Environment validation above already performs the guarded fixture
+        # preparation. Call the runner directly so it is not reset a second time.
+        run: node scripts/e2e-runner.cjs matchmaking --required --environment-preflighted

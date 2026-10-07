@@ -382,7 +382,9 @@ async function run() {
   assert.match(environmentDocs, /production fixtures are forbidden|production.*forbidden/i);
   assert.match(verifyWorkflow, /NSCHESS_SUPABASE_SECRET_KEY/);
   assert.match(verifyWorkflow, /npm run test:environment/);
-  assert.match(verifyWorkflow, /npm run test:matchmaking-live/);
+  assert.match(verifyWorkflow, /node scripts\/e2e-runner\.cjs matchmaking --required --environment-preflighted/);
+  assert.doesNotMatch(verifyWorkflow, /npm run test:matchmaking-live/,
+    "the live job must not invoke an alias that repeats the guarded fixture preflight/reset");
   const provisioningDocs = fs.readFileSync(path.join(root, "docs", "e2e-account-provisioning.md"), "utf8");
   assert.match(provisioningDocs, /npm\.cmd run test:matchmaking-live/);
   assert.match(provisioningDocs, /SUPABASE_SECRET_KEY/);

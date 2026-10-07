@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "description": "Nschess static site and authenticated browser verification harness",
+  "engines": {
+    "node": "20.x"
+  },
   "scripts": {
     "test:affected": "node scripts/e2e-runner.cjs affected",
     "test:e2e-safety": "node scripts/e2e-safety-regression.cjs",

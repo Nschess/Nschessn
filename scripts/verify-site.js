@@ -186,7 +186,7 @@ const requiredRegressionContracts = [
   ["advanced self-analysis tools", /id="reviewSelfEngineEnabled"[\s\S]*?id="reviewSelfEngineMode"[\s\S]*?id="reviewSelfOpeningRefresh"[\s\S]*?id="reviewSelfTablebaseCheck"[\s\S]*?function lookupReviewSelfOpening\([\s\S]*?explorer\.lichess\.org[\s\S]*?function lookupReviewSelfTablebase\([\s\S]*?tablebase\.lichess\.ovh/],
   ["review keyboard access", /id="reviewCurrentMoveStatus"[\s\S]*?event\.key === "Escape"[\s\S]*?event\.key\.toLowerCase\(\) === "z"/],
   ["local-only product signals", /const productSignalsStorageKey = "nschess\.productSignals\.v1";[\s\S]*?function trackProductSignal\(/],
-  ["premium home renderer", /function renderPremiumHomeExperience\([\s\S]*?renderPremiumHomeExperience\(\{ focus, focusPuzzlePlan, nextStep, latestReadyReview \}\);/],
+  ["premium home renderer", /function renderPremiumHomeExperience\([\s\S]*?trainingHub\?\.status === "ready"[\s\S]*?renderPremiumHomeExperience\(\{ focus, focusPuzzlePlan, nextStep, trainingHub \}\);/],
   ["daily ritual progress loop", /id="homeSessionRitual"[\s\S]*?function renderPremiumHomeExperience\([\s\S]*?daily_ritual_opened/],
   ["visible daily ritual reward", /id="homeSessionReward"[\s\S]*?id="homeSessionClaim"[\s\S]*?action === "claim-daily-ritual"[\s\S]*?claimDailyGoalsReward\(/],
   ["profile weekly momentum runway", /id="profileMomentumTitle"[\s\S]*?id="profileMomentumMeter"[\s\S]*?id="profileMomentumDays"[\s\S]*?function getWeeklyMomentumDays\(/],

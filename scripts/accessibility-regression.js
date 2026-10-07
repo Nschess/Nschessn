@@ -3,6 +3,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { chromium } = require("playwright");
+const { launchChromium } = require("./playwright-runtime.cjs");
 const { parseEnvFile } = require("./e2e-config.cjs");
 const { installOfflineSupabaseFixture, installOptionalCdnFixtures } = require("./e2e-runtime-fixtures.cjs");
 
@@ -233,8 +234,9 @@ async function main() {
     },
     stdio: ["ignore", "ignore", "pipe"]
   });
-  const browser = await chromium.launch({ headless: true });
+  let browser = null;
   try {
+    browser = await launchChromium(chromium, { headless: true });
     await waitForServer();
     const results = [];
     for (const viewport of [
@@ -249,7 +251,7 @@ async function main() {
     }
     process.stdout.write(`PASS accessibility ${focusedOnly ? "focused touch-target" : "touch-target"} regression ${JSON.stringify(results)}\n`);
   } finally {
-    await browser.close();
+    if (browser) await browser.close();
     server.kill();
   }
 }

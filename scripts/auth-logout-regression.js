@@ -18,7 +18,14 @@ if (!/const current = await supabase\.auth\.getSession\(\)\.catch\(/.test(app)
 }
 if (!/let signOutInFlight = null/.test(app) || !/if \(signOutInFlight\) return signOutInFlight/.test(app)) throw new Error("Logout must be idempotent while a sign-out request is in flight.");
 if (!/clearSession\(\);[\s\S]{0,500}authDebug\("Local logout completed"/.test(app)) throw new Error("Successful local logout must clear the session and cached auth state.");
-if (!/window\.clearTimeout\(cloudProfileSyncTimer\);[\s\S]{0,100}cloudProfileSyncTimer = 0;/.test(app)) throw new Error("Logout must cancel pending authenticated profile writes.");
+const accountResetStart = app.indexOf("function resetApplicationAccountState(");
+const nextTopLevelFunction = app.indexOf("\n    function ", accountResetStart + 1);
+const accountResetBody = accountResetStart >= 0
+  ? app.slice(accountResetStart, nextTopLevelFunction >= 0 ? nextTopLevelFunction : undefined)
+  : "";
+if (!/window\.clearTimeout\(cloudProfileSyncTimer\);[\s\S]{0,100}cloudProfileSyncTimer = 0;/.test(accountResetBody)) {
+  throw new Error("Account reset must cancel and clear pending authenticated profile writes.");
+}
 if (!/const currentAccount = provider\.getCachedAccount\?\.\(\) \|\| null;[\s\S]{0,260}if \(!account \|\| !currentAccount/.test(app)) throw new Error("In-flight profile refresh must not reapply an account after logout.");
 if (!/const accountWorkspaceStorageKey = "checkmateQuest\.accountWorkspaces\.v1"/.test(app)
   || !/function switchAccountWorkspace\(/.test(app)

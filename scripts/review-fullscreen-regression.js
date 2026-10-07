@@ -10,6 +10,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { chromium } = require("playwright");
+const { launchChromium } = require("./playwright-runtime.cjs");
 
 const root = path.resolve(__dirname, "..");
 const port = 4197;
@@ -103,6 +104,7 @@ async function openReview(page) {
   }, null, { timeout: 30000 });
   await page.waitForFunction(() => document.querySelectorAll("#reviewBoardSlot [data-square]").length === 64, null, { timeout: 15000 });
   await page.waitForTimeout(180);
+  await waitForStableReviewLayout(page);
 }
 
 async function readReviewState(page) {
@@ -146,10 +148,44 @@ async function readReviewState(page) {
       pageScrollHeight: scrollingElement.scrollHeight,
       boardFullscreenSize: Number(stage?.dataset.boardFullscreenSize || 0),
       boardRequestedSize: Number(stage?.dataset.boardRequestedSize || 0),
+      boardRenderedSize: Number(stage?.dataset.boardRenderedSize || 0),
       controlsAccessible: Boolean(prev && next && !prev.disabled && !next.disabled),
       fullscreenButton: rect(stage?.querySelector("[data-board-fullscreen-action]"))
     };
   });
+}
+
+async function waitForStableReviewLayout(page) {
+  const stable = await page.evaluate(() => new Promise((resolve) => {
+    let previous = null;
+    let stableFrames = 0;
+    let frames = 0;
+    const sample = () => {
+      const board = document.querySelector("#reviewBoardSlot [data-interactive-board]");
+      const stage = document.querySelector("#reviewBoardSlot [data-interactive-board-stage]");
+      const boardRect = board?.getBoundingClientRect();
+      const stageRect = stage?.getBoundingClientRect();
+      const current = [
+        boardRect?.width || 0,
+        boardRect?.height || 0,
+        stageRect?.width || 0,
+        stageRect?.height || 0,
+        Number(stage?.dataset.boardRenderedSize || 0),
+        Number(stage?.dataset.boardRequestedSize || 0)
+      ];
+      const unchanged = previous && current.every((value, index) => Math.abs(value - previous[index]) < 0.25);
+      stableFrames = unchanged ? stableFrames + 1 : 0;
+      previous = current;
+      frames += 1;
+      if (stableFrames >= 3 || frames >= 180) {
+        resolve(stableFrames >= 3 ? current : null);
+        return;
+      }
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  }));
+  assert(stable, "Review board layout did not settle across consecutive animation frames.");
 }
 
 function assertVisible(rect, label, viewport) {
@@ -273,6 +309,7 @@ async function runCase(browser, width, height) {
       && !document.body.classList.contains("interactive-board-fullscreen-active")
       && Number(document.querySelector("#reviewBoardSlot [data-interactive-board-stage]")?.dataset.boardRequestedSize || 0) === expected,
     normal.boardRequestedSize, { timeout: 5000 });
+    await waitForStableReviewLayout(page);
     const restored = await readReviewState(page);
     assert(Math.abs((restored.board?.width || 0) - normal.board.width) < 2,
       `${width}x${height}: Review normal board size was not restored: ${JSON.stringify({ normal, restored })}.`);
@@ -342,8 +379,9 @@ async function main() {
     env: { ...process.env, E2E_PORT: String(port) },
     stdio: ["ignore", "ignore", "ignore"]
   });
-  const browser = await chromium.launch({ headless: true });
+  let browser = null;
   try {
+    browser = await launchChromium(chromium, { headless: true });
     await waitForServer();
     const results = [];
     for (const [width, height] of requestedViewports()) {
@@ -351,7 +389,7 @@ async function main() {
     }
     process.stdout.write(`PASS Review fullscreen regression (${results.join(", ")})\n`);
   } finally {
-    await browser.close();
+    if (browser) await browser.close();
     server.kill();
   }
 }
