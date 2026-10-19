@@ -41,10 +41,12 @@ const friendApply = section("function applyRemoteFriendChallenge", "function get
 const snapshot = section("function getReviewAnalysisSnapshot", "function openPostGameReview");
 const reviewBuilder = section("async function buildMatchReview", "function saveActiveMatchReview");
 const reviewRenderer = section("function renderPremiumReview", "function renderReviewMoveHistory");
+const reviewDashboard = section("function renderReviewDashboard", "function renderReviewGrowthTrail");
 const reviewGrowth = section("function renderReviewGrowthTrail", "function cancelActiveReviewAnalysis");
 const navigation = section("function suspendGameReviewWorkspaceForNavigation", "function exitGameReview");
 const accountHydration = section("function hydrateAccountWorkspaceRuntimeState", "let adventureBossMessage");
 const postGame = section("function completeCoachGame", "function renderCoachCaptured");
+const postGameReview = section("function openPostGameReview", "function startDeepGameReview");
 
 check("review provenance distinguishes local and server-synced games", () => {
   assert.match(provenance, /source === "server-authoritative"/);
@@ -117,6 +119,15 @@ check("review presentation states its authority boundary", () => {
   assert.match(reviewRenderer, /provenance\.label/);
   assert.match(reviewRenderer, /provenance\.note/);
   assert.match(reviewGrowth, /server-synced|local/);
+});
+
+check("review explains games that ended before the first move", () => {
+  assert.match(reviewDashboard, /if \(!review\.moves\?\.length\)/);
+  assert.match(reviewDashboard, /This game ended before the first move/);
+  assert.match(reviewDashboard, /Play at least one move to generate a review/);
+  assert.match(postGameReview, /if \(!analysisSnapshot\.game\.history\(\)\.length\)/);
+  assert.match(postGameReview, /showGameReviewEmptyState\(\{ noMoves: true \}\)/);
+  assert.match(html, /id="gameReviewEmptyState"/);
 });
 
 check("engine remains optional and review is guarded by stale tokens", () => {

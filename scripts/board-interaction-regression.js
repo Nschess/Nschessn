@@ -317,9 +317,9 @@ assert.equal((app.match(/window\.addEventListener\("blur", onWindowBlur\)/g) || 
 assert.equal((app.match(/document\.addEventListener\("visibilitychange", onVisibilityChange\)/g) || []).length, 1, "Duplicate visibility listener registration");
 assert.match(app, /activeRegistrations\.delete\(registration\)/, "Detached boards must leave the active registration set");
 
-const cacheName = "nschess-shell-v189-multiplayer-truth";
-const shellCssVersion = "review-v219-multiplayer-truth";
-const shellAppVersion = "play-multiplayer-truth-v239";
+const cacheName = "nschess-shell-v191-release-readiness-ux";
+const shellCssVersion = "review-v220-release-readiness-ux";
+const shellAppVersion = "play-multiplayer-truth-v241-release-readiness-ux";
 const routeModuleVersion = "review-v226-startup-performance";
 assert.match(html, new RegExp(shellCssVersion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "HTML does not use the current stylesheet version");
 assert.match(html, new RegExp(shellAppVersion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "HTML does not use the current application version");

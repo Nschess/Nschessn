@@ -1,15 +1,15 @@
 // Bump this name whenever the shipped shell changes. Keep only the critical
 // shell in the install cache; route modules and optional styles are cached
 // after their first request so install work stays small.
-const CACHE_NAME = "nschess-shell-v190-offline-banner-fit";
+const CACHE_NAME = "nschess-shell-v191-release-readiness-ux";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./offline.html",
   "./favicon.svg",
-  "./assets/app.css?v=review-v219-multiplayer-truth",
+  "./assets/app.css?v=review-v220-release-readiness-ux",
   "./assets/auth-redirect-policy.js?v=review-v203-focus-fit-pieces",
-  "./assets/app.js?v=play-multiplayer-truth-v240-offline-banner-fit",
+  "./assets/app.js?v=play-multiplayer-truth-v241-release-readiness-ux",
   "./site.webmanifest",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png"

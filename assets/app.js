@@ -21658,7 +21658,34 @@
     }
 
     function renderReviewDashboard(review, active) {
-      if (!review?.moves?.length) return;
+      if (!review) return;
+      if (!review.moves?.length) {
+        const noMovesMessage = "This game ended before the first move. Start another game and make at least one move to get feedback.";
+        setReviewDashboardText("reviewOutcomeKicker", "NO MOVES TO REVIEW");
+        setReviewDashboardText("reviewOutcomeTitle", "This game ended before the first move");
+        setReviewDashboardText("reviewOutcomeCopy", noMovesMessage);
+        setReviewDashboardText("reviewPlayerAccuracy", "--");
+        setReviewDashboardText("reviewOpponentAccuracy", "--");
+        setReviewDashboardText("reviewOpeningName", "No opening played");
+        setReviewDashboardText("reviewPerformanceScore", "--");
+        setReviewDashboardText("reviewPerformanceLabel", "No moves to analyze");
+        setReviewDashboardText("reviewPerformanceNote", "Play at least one move to generate a review.");
+        setReviewDashboardText("reviewOpeningPhase", "--");
+        setReviewDashboardText("reviewMiddlegamePhase", "--");
+        setReviewDashboardText("reviewEndgamePhase", "--");
+        setReviewDashboardText("reviewTacticsPhase", "--");
+        setReviewDashboardText("reviewQualityCount", "No moves");
+        setReviewDashboardText("reviewFocusMove", "No moves to review");
+        setReviewDashboardText("reviewFocusSummary", "Start another game and make a move to see your coach's feedback here.");
+        setReviewDashboardText("reviewCurrentMoveStatus", noMovesMessage);
+        setReviewDashboardText("reviewSummaryLine", "No moves were played, so there are no moments to analyze.");
+        setReviewDashboardText("reviewAccuracyBadge", "Quick score unavailable");
+        const qualityBreakdown = document.getElementById("reviewQualityBreakdown");
+        if (qualityBreakdown) qualityBreakdown.replaceChildren(createBookText("p", "review-quality-empty", "Move ratings appear after you play."));
+        document.getElementById("reviewPlayerScoreRing")?.setAttribute("aria-label", "Your accuracy is unavailable because no moves were played");
+        document.getElementById("reviewPerformanceRing")?.setAttribute("aria-label", "Performance score unavailable because no moves were played");
+        return;
+      }
       const profile = getDragonProfileSnapshot();
       const opponent = getAiHeaderProfile();
       const playerName = String(profile?.name || "Player").trim() || "Player";
@@ -21932,6 +21959,7 @@
     function mountGameReviewWorkspace() {
       const workspace = document.getElementById("gameReviewWorkspace");
       const reviewPage = document.getElementById("gameReview");
+      const emptyState = document.getElementById("gameReviewEmptyState");
       const playWorkspace = document.getElementById("playWorkspace");
       const origins = ensureGameReviewWorkspaceOrigins();
       if (!workspace || !reviewPage || !origins?.size) return;
@@ -21951,6 +21979,7 @@
       if (evalRail && board) board.prepend(evalRail);
       playWorkspace?.setAttribute("hidden", "");
       playWorkspace?.setAttribute("inert", "");
+      emptyState?.setAttribute("hidden", "");
       workspace.removeAttribute("hidden");
       document.body.classList.add("is-game-review-active");
       reviewPage.classList.add("is-review-page");
@@ -21979,6 +22008,7 @@
         if (origin.node instanceof HTMLElement) origin.node.scrollTop = origin.scrollTop;
       });
       workspace.setAttribute("hidden", "");
+      document.getElementById("gameReviewEmptyState")?.removeAttribute("hidden");
       workspace.classList.remove("review-state-loading", "review-state-error");
       workspace.style.removeProperty("--review-accent");
       playWorkspace?.removeAttribute("hidden");
@@ -23084,6 +23114,21 @@
     function renderPostGameFlow() {
       document.getElementById("postGameFlow")?.setAttribute("hidden", "");
     }
+
+    function showGameReviewEmptyState({ noMoves = false } = {}) {
+      restoreGameReviewWorkspace();
+      const emptyState = document.getElementById("gameReviewEmptyState");
+      if (noMoves) {
+        setReviewDashboardText("gameReviewEmptyTitle", "No moves to review yet");
+        const copy = emptyState?.querySelector("p:not(.section-kicker)");
+        if (copy) copy.textContent = "This game ended before the first move. Start a new game and make at least one move to get feedback.";
+        const playLink = emptyState?.querySelector("a");
+        if (playLink) playLink.textContent = "Play another game";
+      }
+      emptyState?.removeAttribute("hidden");
+      navigateToGameReviewPage();
+    }
+
     function openSavedMatchReview(review) {
       if (!review?.moves?.length || !CoachChess) return;
       reviewRequestedPgn = review.pgn || "";
@@ -23214,6 +23259,11 @@
     function openPostGameReview(options = {}) {
       const analysisSnapshot = getReviewAnalysisSnapshot();
       if (!analysisSnapshot) return;
+      if (!analysisSnapshot.game.history().length) {
+        hidePostGameDecision();
+        showGameReviewEmptyState({ noMoves: true });
+        return;
+      }
       const mode = options?.mode === "deep" ? "deep" : "quick";
       const force = Boolean(options?.force);
       reviewAnalysisMode = mode;
