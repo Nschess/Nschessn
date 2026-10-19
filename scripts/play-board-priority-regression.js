@@ -84,6 +84,12 @@ async function readLayout(page) {
         return Boolean(box && box.width > 0 && box.height > 0);
       }) || null;
     const fullscreenActionRect = rect(fullscreenAction);
+    const settingsAction = [...document.querySelectorAll("#play.is-active-game [data-board-settings-action]")]
+      .find((action) => {
+        const box = action.getBoundingClientRect?.();
+        return Boolean(box && box.width > 0 && box.height > 0);
+      }) || null;
+    const settingsActionRect = rect(settingsAction);
     const restart = document.getElementById("restartGame");
     const liveStatus = document.getElementById("playLiveStatus");
     const directRailDrawers = [...document.querySelectorAll("#play.is-active-game .play-right-sidebar > details")];
@@ -127,6 +133,15 @@ async function readLayout(page) {
       discoveryCardOverlap,
       discoveryActionOverlap,
       fullscreenAction: fullscreenActionRect,
+      fullscreenActionClass: fullscreenAction?.className || "",
+      fullscreenActionComputed: fullscreenAction ? {
+        width: getComputedStyle(fullscreenAction).width,
+        height: getComputedStyle(fullscreenAction).height,
+        minHeight: getComputedStyle(fullscreenAction).minHeight,
+        display: getComputedStyle(fullscreenAction).display
+      } : null,
+      settingsAction: settingsActionRect,
+      settingsActionClass: settingsAction?.className || "",
       fullscreenActionTitle: fullscreenAction?.getAttribute("title") || "",
       fullscreenActionLabel: fullscreenAction?.getAttribute("aria-label") || "",
       liveStatus: liveStatus ? {

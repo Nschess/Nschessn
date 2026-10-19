@@ -46,9 +46,9 @@ function getAuthRedirectOrigins() {
 }
 
 function getSupabaseServiceRoleKey() {
-  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  const serviceRoleKey = String(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
   if (serviceRoleKey) return serviceRoleKey;
-  const error = new Error("SUPABASE_SERVICE_ROLE_KEY is not configured.");
+  const error = new Error("SUPABASE_SECRET_KEY (or legacy SUPABASE_SERVICE_ROLE_KEY) is not configured.");
   error.code = "SUPABASE_SERVICE_ROLE_KEY_MISSING";
   throw error;
 }

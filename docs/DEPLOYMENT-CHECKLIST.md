@@ -19,6 +19,7 @@
 - [ ] Apply `supabase/migrations/20260908_matchmaking_rating_hardening.sql` after the security hardening and Quick Match migrations; this keeps Elo updates exclusive to rated multiplayer games.
 - [ ] Apply `supabase/migrations/20260908_matchmaking_pairing_security.sql` after the Quick Match migrations; this keeps the authenticated queue caller aligned with the protected challenge creator identity during server pairing.
 - [ ] Apply `supabase/migrations/20260912_multiplayer_fen_en_passant_contract.sql` after the security hardening migration; this keeps server-authoritative move validation compatible with the bundled chess.js FEN serialization.
+- [ ] Apply `supabase/migrations/20260914_phase5_p0_multiplayer_integrity.sql` after the 20260912 FEN migration; this preserves opponent castling rights, rejects non-pawn promotion, enforces server-owned early aborts, and atomically settles mandatory terminal positions with their validated termination reason.
 - [ ] Apply `moderation.sql`, `tournaments.sql` when enabled, then the ordered migrations documented in `README.md`.
 - [ ] Apply the privacy-schema repair before the Activity Feed migration when upgrading a database with the older privacy composite shape.
 - [ ] Apply Quick Match queue migrations in order when Quick Match is enabled.

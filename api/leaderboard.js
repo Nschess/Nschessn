@@ -4,6 +4,8 @@ const idPattern = /^[A-Za-z0-9_-]{8,80}$/;
 
 const readCache = new Map();
 const readCacheTtlMs = 5000;
+const readCacheMaxEntries = 100;
+const cursorTimestampPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 function send(response, status, payload, cacheControl = "no-store") {
   response.status(status).setHeader("Cache-Control", cacheControl).json(payload);
@@ -54,7 +56,8 @@ function decodeCursor(value) {
   if (!value || typeof value !== "string") return null;
   try {
     const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
-    if (!/^\d{4}-\d{2}-\d{2}T/.test(parsed?.updatedAt || "") || !idPattern.test(parsed?.publicId || "")) return null;
+    const updatedAt = String(parsed?.updatedAt || "");
+    if (!cursorTimestampPattern.test(updatedAt) || !Number.isFinite(Date.parse(updatedAt)) || !idPattern.test(parsed?.publicId || "")) return null;
     return parsed;
   } catch {
     return null;
@@ -68,9 +71,13 @@ function encodeCursor(row) {
 async function readEntries({ limit, cursor } = {}) {
   const pageLimit = getPageLimit(limit);
   const decodedCursor = decodeCursor(cursor);
-  const cacheKey = `${pageLimit}:${cursor || ""}`;
+  const cacheKey = `${pageLimit}:${decodedCursor ? cursor : ""}`;
+  const now = Date.now();
+  for (const [key, entry] of readCache) {
+    if (now - entry.createdAt >= readCacheTtlMs) readCache.delete(key);
+  }
   const cached = readCache.get(cacheKey);
-  if (cached && Date.now() - cached.createdAt < readCacheTtlMs) return cached.payload;
+  if (cached) return cached.payload;
 
   const filters = [
     "select=public_id,username,country_flag,title,puzzle_rating,game_rating,achievements,statistics,updated_at",
@@ -102,7 +109,8 @@ async function readEntries({ limit, cursor } = {}) {
     entries,
     nextCursor: source.length > pageLimit && page.length ? encodeCursor(page[page.length - 1]) : null
   };
-  readCache.set(cacheKey, { createdAt: Date.now(), payload });
+  if (readCache.size >= readCacheMaxEntries) readCache.delete(readCache.keys().next().value);
+  readCache.set(cacheKey, { createdAt: now, payload });
   return payload;
 }
 

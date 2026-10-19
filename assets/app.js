@@ -26130,7 +26130,7 @@
         ? rawStatus
         : hasLivePresence ? (row.online ? "online" : "offline") : "unknown";
       return {
-        id: String(row.public_id || row.id || row.user_id || ""),
+        id: String(row.player_key || row.playerKey || row.public_id || row.id || row.user_id || ""),
         name: String(row.display_name || row.displayName || row.username || row.name || "Player"),
         username: String(row.username || row.display_name || row.displayName || row.name || "Player"),
         title: String(row.title || "Chess Player"),
@@ -32376,8 +32376,8 @@
           p_online_status: String(settings.onlineStatus || "show"),
           p_match_history_visibility: String(settings.matchHistoryVisibility || "friends")
         }),
-        blockUser: (targetId) => callFriendRpc("block_user", { p_target_user: targetId }),
-        unblockUser: (targetId) => callFriendRpc("unblock_user", { p_target_user: targetId }),
+        blockUser: (targetId) => callFriendRpc("block_user_by_key", { p_player_key: targetId }),
+        unblockUser: (targetId) => callFriendRpc("unblock_user_by_key", { p_player_key: targetId }),
         listUserBlocks: () => callFriendRpc("list_user_blocks"),
         getSocialNotifications: (limit = 40) => callFriendRpc("get_social_notifications", { p_limit: Math.max(1, Math.min(100, Number(limit) || 40)) }),
         markSocialNotificationsRead: (ids = null) => callFriendRpc("mark_social_notifications_read", {
@@ -32442,7 +32442,7 @@
         }),
         claimCosmeticGift: (giftId) => callFriendRpc("claim_cosmetic_gift", { p_gift_id: giftId }),
         declineCosmeticGift: (giftId) => callFriendRpc("decline_cosmetic_gift", { p_gift_id: giftId }),
-        getOrCreateConversation: (targetId) => callFriendRpc("get_or_create_conversation", { p_target_user: targetId }),
+        getOrCreateConversation: (targetId) => callFriendRpc("get_or_create_conversation_by_key", { p_player_key: targetId }),
         listConversations: (limit = 40) => callFriendRpc("list_conversations", { p_limit: Math.max(1, Math.min(100, Number(limit) || 40)) }),
         getConversationMessages: (conversationId, before = null, limit = 50) => callFriendRpc("get_conversation_messages", { p_conversation_id: conversationId, p_before: before, p_limit: Math.max(1, Math.min(100, Number(limit) || 50)) }),
         getConversationMessagesSince: (conversationId, since = null, limit = 100) => callFriendRpc("get_conversation_messages_since", { p_conversation_id: conversationId, p_since: since, p_limit: Math.max(1, Math.min(200, Number(limit) || 100)) }),
@@ -32468,20 +32468,20 @@
         getFriendDirectory: () => callFriendRpc("get_friend_directory"),
         touchFriendPresence: (connected = true) => callFriendRpc("touch_friend_presence", { p_connected: Boolean(connected) }),
         setFriendPresenceStatus: (status = "online", connected = true) => callFriendRpc("set_social_presence", { p_status: String(status || "online"), p_connected: Boolean(connected) }),
-        getSocialPlayerProfile: (targetId) => callFriendRpc("get_public_player_profile", { p_target_user: targetId }),
-        getActiveFriendGame: (targetId) => callFriendRpc("get_active_friend_game", { p_target_user: targetId }),
-        sendFriendRequest: (targetId) => callFriendRpc("send_friend_request", { target_user: targetId }),
+        getSocialPlayerProfile: (targetId) => callFriendRpc("get_public_player_profile_by_key", { p_player_key: targetId }),
+        getActiveFriendGame: (targetId) => callFriendRpc("get_active_friend_game_by_key", { p_player_key: targetId }),
+        sendFriendRequest: (targetId) => callFriendRpc("send_friend_request_by_key", { p_player_key: targetId }),
         respondFriendRequest: (requestId, accept) => callFriendRpc("respond_to_friend_request", { request_id: requestId, accept_request: Boolean(accept) }),
         cancelFriendRequest: (requestId) => callFriendRpc("cancel_friend_request", { request_id: requestId }),
-        removeFriend: (targetId) => callFriendRpc("remove_friend", { target_user: targetId }),
-        submitPlayerReport: (subjectUserId, contextType, contextId, reason) => callFriendRpc("submit_user_report", {
-          p_subject_user_id: String(subjectUserId || ""),
+        removeFriend: (targetId) => callFriendRpc("remove_friend_by_key", { p_player_key: targetId }),
+        submitPlayerReport: (subjectUserId, contextType, contextId, reason) => callFriendRpc("submit_user_report_by_key", {
+          p_player_key: String(subjectUserId || ""),
           p_context_type: String(contextType || "other"),
           p_context_id: String(contextId || ""),
           p_reason: String(reason || "")
         }),
-        createFriendChallenge: (challenge) => callFriendRpc("create_game_challenge", {
-          p_target_id: challenge?.targetId || null,
+        createFriendChallenge: (challenge) => callFriendRpc("create_game_challenge_by_key", {
+          p_player_key: challenge?.targetId || null,
           p_code: String(challenge?.code || ""),
           p_invite_type: String(challenge?.inviteType || "private"),
           p_game_type: String(challenge?.gameType || "casual"),
@@ -32673,7 +32673,8 @@
           if (error) throw error;
           const accessToken = data.session?.access_token;
           const account = cachedAccount || (data.session ? await accountFromSession(data.session, generation) : null);
-          if (!accessToken || !account?.publicId) return null;
+          const ownerId = String(account?.authUserId || account?.publicId || "");
+          if (!accessToken || !ownerId) return null;
           if (generation !== authGeneration) return null;
           const row = {
             avatar: String(profileData.avatar || "auto").slice(0, 64),
@@ -32683,8 +32684,8 @@
             last_login_at: new Date().toISOString(),
             updated_at: new Date().toISOString()
           };
-          const profilePath = `profiles?id=eq.${encodeURIComponent(account.publicId)}&select=public_id,username,avatar,country_flag,rating,coins,xp,wins,losses,draws,title,friends,created_at,updated_at`;
-          const legacyProfilePath = `profiles?id=eq.${encodeURIComponent(account.publicId)}&select=public_id,username,avatar,rating,coins,xp,wins,losses,draws,title,friends,created_at,updated_at`;
+          const profilePath = `profiles?id=eq.${encodeURIComponent(ownerId)}&select=public_id,username,avatar,country_flag,rating,coins,xp,wins,losses,draws,title,friends,created_at,updated_at`;
+          const legacyProfilePath = `profiles?id=eq.${encodeURIComponent(ownerId)}&select=public_id,username,avatar,rating,coins,xp,wins,losses,draws,title,friends,created_at,updated_at`;
           const requestOptions = { method: "PATCH", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Prefer: "return=representation" } };
           let rows;
           try {
@@ -32703,8 +32704,10 @@
         },
         usernameExists: async (username) => {
           try {
-            const rows = await request("rest/v1", `profiles?username=eq.${encodeURIComponent(username)}&select=id&limit=1`);
-            return Array.isArray(rows) && rows.length > 0;
+            const supabase = await getSupabaseClient();
+            const { data, error } = await supabase.rpc("username_exists", { p_username: String(username || "") });
+            if (error) throw error;
+            return Boolean(data);
           } catch {
             return false;
           }
@@ -33380,9 +33383,6 @@
       invalidateLessonTaskRuntime({ clearRuntime: true, view: true });
       applicationAuthAccount = null;
       applicationAuthState = status === "error" ? "error" : status === "loading" ? "loading" : "guest";
-      setStoreAuthState(status === "loading" ? "unknown" : status);
-      cloudProfileReady = false;
-      window.clearTimeout(cloudProfileSyncTimer);
       playerProgressionEpoch += 1;
       serverProfileRefreshEpoch += 1;
       playerProgressionState = { status: "idle", data: null };
@@ -33391,6 +33391,9 @@
       playerProgressionRefreshPromise = null;
       playerProgressionRefreshAccountId = "";
       playerProgressionRefreshEpoch = 0;
+      setStoreAuthState(status === "loading" ? "unknown" : status);
+      cloudProfileReady = false;
+      window.clearTimeout(cloudProfileSyncTimer);
       cloudProfileSyncTimer = 0;
       setCloudProfileSyncStatus("idle");
       window.clearTimeout(progressSnapshotTimer);
@@ -34072,20 +34075,20 @@
     }
 
     let serverProfileRefreshPromise = null;
+    let serverProfileRefreshEpoch = 0;
     function setCloudProfileSyncStatus(status = "idle") {
       if (document.documentElement) document.documentElement.dataset.profileSyncStatus = String(status || "idle");
     }
-    let serverProfileRefreshEpoch = 0;
 
     async function refreshServerAuthoritativeProfile() {
       const provider = getAuthProvider();
       if (!provider?.getSession) return null;
       if (serverProfileRefreshPromise) return serverProfileRefreshPromise;
+      const expectedAccountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
+      const refreshEpoch = ++serverProfileRefreshEpoch;
       serverProfileRefreshPromise = Promise.resolve(provider.getSession())
         .then((account) => {
           // A session can resolve just before sign-out.  Do not let that
-      const expectedAccountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
-      const refreshEpoch = ++serverProfileRefreshEpoch;
           // already-started refresh re-apply profile data after the auth
           // provider has cleared its cached account.
           const currentAccount = provider.getCachedAccount?.() || null;
@@ -34106,10 +34109,10 @@
           };
           applySupabaseProfileData(applicationAuthAccount, { preferRemote: true });
           cloudProfileSignature = "";
+          void refreshPlayerProgression();
           renderLearnerProfile();
           renderHomeDashboard();
           renderInGamePlayerCard();
-          void refreshPlayerProgression();
           updateAiPlayerHeader();
           // Profile refresh can arrive after the initial auth render. Repaint
           // every shared identity surface so server-owned avatar/title/flag
@@ -37748,7 +37751,7 @@
       };
       const handleOffline = () => {
         wasOffline = true;
-        show("offline", "You’re offline. Online games, social features, and cloud sync are unavailable.");
+        show("offline", "Offline. Cloud features unavailable.");
       };
       const handleOnline = () => {
         if (!wasOffline) return;

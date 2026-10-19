@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "Nschess static site and authenticated browser verification harness",
   "engines": {
-    "node": "20.x"
+    "node": "24.x"
   },
   "scripts": {
     "test:affected": "node scripts/e2e-runner.cjs affected",
@@ -22,6 +22,7 @@
     "test:books": "node scripts/books-regression.js",
     "test:interaction": "node scripts/route-interaction-regression.js",
     "test:multiplayer": "node scripts/multiplayer-regression.js && node scripts/matchmaking-regression.js",
+    "test:social-search-privacy": "node scripts/social-search-privacy-regression.js",
     "test:player-progression": "node scripts/player-progression-regression.js",
     "test:lesson-acceptance": "node scripts/lesson-acceptance-runner.cjs",
     "test:daily-puzzle-client": "node scripts/daily-puzzle-client-regression.js",

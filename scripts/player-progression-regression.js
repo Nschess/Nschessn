@@ -9,6 +9,7 @@ const path = require("path");
 const root = path.resolve(__dirname, "..");
 const migration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260919_canonical_player_progression.sql"), "utf8");
 const competitiveChunkMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260920_competitive_xp_ledger_chunking.sql"), "utf8");
+const snapshotAclCorrection = fs.readFileSync(path.join(root, "supabase", "migrations", "20261004_progression_snapshot_anon_execute_correction.sql"), "utf8");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 let failures = 0;
 function check(name, condition) {
@@ -92,6 +93,8 @@ check("weekly XP reads a server event ledger", /sum\(xp_awarded\) filter \(where
 check("lesson completion has a second uniqueness boundary", /player_progression_completed_lessons_once_idx/.test(migration) && /lesson_completed/.test(app));
 check("checklist-only lessons cannot mint canonical progression", /This checklist does not award XP\./.test(app));
 check("competitive server XP is observed without changing game settlement", /capture_competitive_xp_progression/.test(migration) && /after update of xp on public\.profiles/.test(migration));
+check("canonical progression snapshot removes the direct anon ACL while retaining authenticated access", /revoke all on function public\.get_player_progression\(\) from public, anon;/i.test(snapshotAclCorrection) && /grant execute on function public\.get_player_progression\(\) to authenticated;/i.test(snapshotAclCorrection));
+check("competitive XP observer remains trigger-only for browser roles", /revoke all on function public\.capture_competitive_xp_progression\(\) from public, anon, authenticated;/i.test(snapshotAclCorrection));
 check("competitive observer repair keeps the original 250 XP ledger bound", /xp_awarded integer not null default 0 check \(xp_awarded >= 0 and xp_awarded <= 250\)/.test(migration) && /least\(250::bigint, gained - \(chunk_index \* 250\)\)::integer/.test(competitiveChunkMigration));
 check("competitive observer chunks delta 1 exactly", JSON.stringify(competitiveXpChunks({ oldXp: 0, newXp: 1 }).map((chunk) => chunk.xpAwarded)) === JSON.stringify([1]));
 check("competitive observer chunks delta 250 exactly", JSON.stringify(competitiveXpChunks({ oldXp: 0, newXp: 250 }).map((chunk) => chunk.xpAwarded)) === JSON.stringify([250]));

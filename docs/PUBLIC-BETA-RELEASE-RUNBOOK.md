@@ -18,7 +18,7 @@ Proposed Vercel project settings, pending owner confirmation:
 | Build command | No static-only `build-pages.js` command for production functions |
 | Output directory | Do not set to `dist`; that directory intentionally excludes `/api` |
 | Install command | `npm ci` if the project build configuration requires dependency installation; verify no build step prunes root API files |
-| Node runtime | The prepared candidate declares `engines.node: 20.x` and CI uses Node 20; verify Vercel build and function runtime report Node 20 |
+| Node runtime | The prepared candidate declares `engines.node: 24.x` and CI uses Node 24; verify Vercel build and function runtime report Node 24 |
 | Production branch | Confirm and protect the intended branch; do not infer from repository default |
 | Domain | Verify the approved production domain and TLS in Vercel; docs currently name `nschessn.vercel.app` |
 | Routing | Preserve native `/api/<filename>` function routing; do not rewrite API paths to static HTML |
@@ -33,7 +33,7 @@ The client calls `/api/auth-config`, `/api/health`, `/api/leaderboard`, and `api
 
 `deploy-pages.yml` in the prepared candidate no longer grants `pages: write`/`id-token: write` or invokes Pages deployment actions; it only verifies a static artifact. This removes that workflow's automatic static-only public path. The repository owner must still inspect GitHub Pages Settings for branch-based publishing and turn it off or prove it is explicitly isolated from the production origin. GitHub documents Pages Actions deployments as requiring Pages write and OIDC permissions; verify the repository configuration directly ([GitHub custom Pages workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)).
 
-The prepared `verify.yml` keeps Node 20 and adds network-stubbed API plus Admin route regressions. Its live `stability-gate` performs one environment validation and then invokes the already-guarded matchmaking runner with `--environment-preflighted`, avoiding the `test:matchmaking-live` npm alias that would run the reset/preflight a second time. No live job was run in this preparation. Branch protection, required-check selection, secret availability, environment reviewers, and latest workflow run status are dashboard-owned facts and remain unverified here.
+The prepared `verify.yml` uses Node 24 and adds network-stubbed API plus Admin route regressions. Its live `stability-gate` performs one environment validation and then invokes the already-guarded matchmaking runner with `--environment-preflighted`, avoiding the `test:matchmaking-live` npm alias that would run the reset/preflight a second time. No live job was run in this preparation. Branch protection, required-check selection, secret availability, environment reviewers, and latest workflow run status are dashboard-owned facts and remain unverified here.
 
 ## Environment and authentication contracts
 
@@ -53,13 +53,13 @@ Do not paste any credential into this repository, a report, issue, chat, command
 
 ## Deterministic local release gate
 
-Run from the reviewed release-preparation checkout using Node 20:
+Run from the reviewed release-preparation checkout using Node 24:
 
 ```powershell
 node scripts/public-beta-release-gate.cjs --prepared-candidate
 ```
 
-The gate requires the exact RC SHA underneath the preparation, applies only enumerated review-owned overlays to a temporary archive (never to the working tree), requires Node 20, runs site/build/asset/API syntax and network-stubbed route contracts, checks Admin reachability, package/CI runtime declarations, required API routes, Pages deployment permissions, migration inventory and manifest coverage, and lists missing external release evidence. It never reads local environment values, performs network calls, calls Supabase, mutates migration history, or touches the working tree. It removes only its uniquely created temporary archive directory. Without `--prepared-candidate`, it audits the untouched frozen source and is expected to identify known RC gaps.
+The gate requires the exact RC SHA underneath the preparation, applies only enumerated review-owned overlays to a temporary archive (never to the working tree), requires Node 24, runs site/build/asset/API syntax and network-stubbed route contracts, checks Admin reachability, package/CI runtime declarations, required API routes, Pages deployment permissions, migration inventory and manifest coverage, and lists missing external release evidence. It never reads local environment values, performs network calls, calls Supabase, mutates migration history, or touches the working tree. It removes only its uniquely created temporary archive directory. Without `--prepared-candidate`, it audits the untouched frozen source and is expected to identify known RC gaps.
 
 After creating a reviewed checkpoint commit descended from the frozen RC, validate that exact committed tree (not the dirty worktree) with:
 
@@ -75,9 +75,9 @@ Production-only evidence can be supplied as a local, non-secret JSON file outsid
 node scripts/public-beta-release-gate.cjs --evidence C:\secure-local-path\nschess-release-evidence.json
 ```
 
-The JSON must be an object containing only boolean properties. Accepted property names are: `hostingProjectAndDomainVerified`, `productionApiSmokeVerified`, `productionSupabaseAuthVerified`, `productionEnvironmentVerified`, `productionSchemaReadOnlyMatch`, `schemaCleanReplayAndUpgradeRehearsed`, `migrationSequenceApproved`, `backupAndRestoreDrillVerified`, `githubPagesSettingsVerified`, `ciNode20AndProtectionVerified`, `adminApiScopeResolved`, and `releaseOwnerApprovalRecorded`. `true` means an owner has completed and recorded that check; it is not cryptographically verified by the gate. Do not include secrets, user identifiers, database URLs, full SQL output, or generated evidence artifacts. Missing/false evidence blocks readiness.
+The JSON must be an object containing only boolean properties. Accepted property names are: `hostingProjectAndDomainVerified`, `productionApiSmokeVerified`, `productionSupabaseAuthVerified`, `productionEnvironmentVerified`, `productionSchemaReadOnlyMatch`, `schemaCleanReplayAndUpgradeRehearsed`, `migrationSequenceApproved`, `backupAndRestoreDrillVerified`, `githubPagesSettingsVerified`, `ciNode24AndProtectionVerified`, `adminApiScopeResolved`, and `releaseOwnerApprovalRecorded`. `true` means an owner has completed and recorded that check; it is not cryptographically verified by the gate. Do not include secrets, user identifiers, database URLs, full SQL output, or generated evidence artifacts. Missing/false evidence blocks readiness.
 
-The exact RC should also pass these CI-equivalent commands under Node 20:
+The exact RC should also pass these CI-equivalent commands under Node 24:
 
 ```powershell
 npm ci
@@ -115,14 +115,14 @@ There is no safe generic SQL rollback for these stateful, forward-only migration
 
 ## Release approval checklist
 
-- [ ] Vercel project/repository/root/domain/Node 20/runtime and production branch verified by owner.
+- [ ] Vercel project/repository/root/domain/Node 24/runtime and production branch verified by owner.
 - [ ] GitHub Pages auto-deployment conflict removed or explicitly isolated from the production origin.
 - [ ] `/api/admin/*` route scope decided and enforced.
 - [ ] Production API environment names/scopes checked without exposing values; no server key in browser or build artifacts.
 - [ ] Supabase project identity, Auth Site URL, redirect allowlist, OAuth provider callback, RLS and effective RPC ACLs verified.
 - [ ] Read-only production schema manifest matches; DBA has approved duplicate-prefix reconciliation and clean-install/upgrade rehearsal.
 - [ ] Backup/PITR retention and successful restore drill recorded; named incident/rollback owner and recovery time/data-loss objectives approved.
-- [ ] Node 20 CI passed on the exact release commit; branch protection, required checks, deployment approval, and latest CI run verified.
+- [ ] Node 24 CI passed on the exact release commit; branch protection, required checks, deployment approval, and latest CI run verified.
 - [ ] Vercel preview proves static routes, Node API routes, auth callbacks, and API cache headers; production domain smoke is owner-approved.
 - [ ] Existing guarded non-production acceptance is current and fixture cleanup is recorded; do not re-run destructive setup unless necessary/authorized.
 - [ ] Release/rollback window and monitoring owners approved.

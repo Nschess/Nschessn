@@ -101,6 +101,11 @@ rewards without changing ratings.
 Then apply `supabase/migrations/20260908_matchmaking_pairing_security.sql` so
 the authenticated queue caller owns the server-created matchmaking challenge,
 as required by the challenge security trigger.
+After `supabase/migrations/20260912_multiplayer_fen_en_passant_contract.sql`,
+apply `supabase/migrations/20260914_phase5_p0_multiplayer_integrity.sql`. This
+forward migration preserves opponent castling rights, restricts promotion to
+pawns, enforces the existing early-abort rule on the server, and atomically
+settles mandatory terminal board states.
 
 For private in-app player reports, apply `supabase/moderation.sql` after `supabase/friends.sql`.
 

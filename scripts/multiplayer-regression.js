@@ -16,11 +16,35 @@ const appSource = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const hardeningMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260819_release_candidate_security_hardening.sql"), "utf8");
 const matchmakingMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260814_intelligent_quick_match.sql"), "utf8");
 const fenContractMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260912_multiplayer_fen_en_passant_contract.sql"), "utf8");
+const p0IntegrityMigration = fs.readFileSync(path.join(root, "supabase", "migrations", "20260914_phase5_p0_multiplayer_integrity.sql"), "utf8");
 
 const boardMove = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 
 function moveCount(moves) {
   return (Array.isArray(moves) ? moves : []).filter((move) => boardMove.test(String(move))).length;
+}
+
+// MODEL TEST helpers. These small policy models make the expected boundary
+// cases explicit; they are not substitutes for executing the PostgreSQL RPC.
+function hasExpectedCastlingRook(board, square, expectedPiece) {
+  return Object.prototype.hasOwnProperty.call(board, square) && board[square] === expectedPiece;
+}
+
+function acceptsPromotionContract({ piece, toRank, suffix = "" }) {
+  const normalizedPiece = String(piece || "");
+  const normalizedSuffix = String(suffix || "").toLowerCase();
+  const isPawn = normalizedPiece.toUpperCase() === "P";
+  const promotionRank = normalizedPiece === "P" ? 8 : normalizedPiece === "p" ? 1 : null;
+  if (normalizedSuffix && !/^[qrbn]$/.test(normalizedSuffix)) return false;
+  if (normalizedSuffix && !isPawn) return false;
+  if (!isPawn) return !normalizedSuffix;
+  return Number(toRank) === promotionRank ? Boolean(normalizedSuffix) : !normalizedSuffix;
+}
+
+function abortAllowedByAuthoritativePlies({ moves, action, gameType }) {
+  if (!["rated", "casual"].includes(gameType)) return false;
+  if (action !== "__abort" && !/^__result:aborted:[a-z_]+$/.test(action)) return false;
+  return moveCount(moves) < 2;
 }
 
 function isPrefix(prefix, value) {
@@ -434,6 +458,170 @@ async function run() {
   assert.match(fenContractMigration, /create or replace function public\.ns_chess_board_fen\(/);
   assert.match(fenContractMigration, /revoke all on function public\.ns_chess_en_passant_capture_is_legal\(jsonb, text, text\) from public;/);
 
+  // SOURCE CONTRACT ASSERTION: Phase 5 P0 keeps the SQL engine aligned with
+  // the intended castling and promotion contracts. These checks inspect the
+  // forward migration; PostgreSQL behavior still requires dedicated E2E proof.
+  const applyMoveDefinition = p0IntegrityMigration.slice(
+    p0IntegrityMigration.indexOf("create or replace function public.ns_chess_apply_move"),
+    p0IntegrityMigration.indexOf("create or replace function public.save_game_challenge_position")
+  );
+  assert.match(applyMoveDefinition, /promotion is not null and upper\(piece\) <> 'P'[\s\S]*?Only a pawn may promote/,
+    "the SQL engine must reject promotion suffixes on non-pawn moves");
+  assert.doesNotMatch(applyMoveDefinition, /^\s*castling\s*:=\s*'-'/m,
+    "castling must not clear the opponent's rights");
+  assert.match(applyMoveDefinition, /if color = 'w' then castling := replace\(replace\(castling, 'K', ''\), 'Q', ''\); else castling := replace\(replace\(castling, 'k', ''\), 'q', ''\); end if;/,
+    "castling removes only the moving king's rights");
+  assert.match(applyMoveDefinition, /\(board ->> rook_from\) is distinct from \(case when color = 'w' then 'R' else 'r' end\)/,
+    "castling must reject an absent or incorrect rook with a NULL-safe comparison");
+  assert.match(applyMoveDefinition, /rook_from := case when to_file > from_file then \(case when color = 'w' then 'h1' else 'h8' end\) else \(case when color = 'w' then 'a1' else 'a8' end\) end/,
+    "each castling direction must validate the correct corner rook");
+  assert.match(applyMoveDefinition, /Kingside castling is unavailable[\s\S]*?Queenside castling is unavailable/,
+    "castling still requires the applicable stored right");
+  assert.match(applyMoveDefinition, /Cannot castle out of check[\s\S]*?Castling rook is missing[\s\S]*?Castling path is blocked[\s\S]*?Cannot castle through check/,
+    "castling still validates check, rook presence, path, and transit attack");
+  assert.match(applyMoveDefinition, /king_square := public\.ns_chess_find_king\(board, color\)[\s\S]*?Move leaves king in check/,
+    "castling and ordinary king moves still reject an attacked destination");
+  assert.match(applyMoveDefinition, /elsif upper\(piece\) = 'R'[\s\S]*?from_square = 'a1'[\s\S]*?from_square = 'h8'/,
+    "ordinary rook moves still remove the applicable castling right");
+  assert.match(applyMoveDefinition, /target_piece is not null and upper\(target_piece\) = 'R'[\s\S]*?to_square = 'a1'[\s\S]*?to_square = 'h8'/,
+    "captured corner rooks still remove the applicable castling right");
+  assert.match(applyMoveDefinition, /p_uci[\s\S]*?\^\[a-h\]\[1-8\]\[a-h\]\[1-8\]\[qrbn\]\?\$[\s\S]*?Move notation is invalid/,
+    "promotion notation still rejects missing move fields and malformed suffixes");
+  assert.match(applyMoveDefinition, /to_rank = \(case when color = 'w' then 8 else 1 end\) and promotion is null[\s\S]*?Promotion piece is required[\s\S]*?to_rank <> \(case when color = 'w' then 8 else 1 end\) and promotion is not null[\s\S]*?Unexpected promotion piece/,
+    "pawn promotion still requires a valid suffix exactly on the applicable last rank");
+
+  // EXECUTABLE LOCAL BEHAVIOR: chess.js is the local rules reference for
+  // legal positions and resulting FEN. It does not execute the SQL engine.
+  const castlingGame = new Chess();
+  ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "O-O"].forEach((move) => castlingGame.move(move));
+  assert.equal(castlingGame.fen(), "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 b kq - 5 4",
+    "white castling preserves Black's kq rights");
+  const castlingCases = [
+    ["w", "e1", "g1", "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "r3k2r/8/8/8/8/8/8/R4RK1 b kq - 1 1"],
+    ["w", "e1", "c1", "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "r3k2r/8/8/8/8/8/8/2KR3R b kq - 1 1"],
+    ["b", "e8", "g8", "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1", "r4rk1/8/8/8/8/8/8/R3K2R w KQ - 1 2"],
+    ["b", "e8", "c8", "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1", "2kr3r/8/8/8/8/8/8/R3K2R w KQ - 1 2"]
+  ];
+  for (const [color, from, to, fen, expectedFen] of castlingCases) {
+    const game = new Chess(fen);
+    assert.ok(game.move({ from, to }), `${color} castling must remain legal with its rook present`);
+    assert.equal(game.fen(), expectedFen, `${color} castling must preserve the opponent's rights`);
+  }
+
+  // MODEL TEST: the SQL boundary must require an exact rook value. The four
+  // absent-rook cases are explicit because chess.js tolerates inconsistent FEN
+  // castling flags and therefore cannot serve as the negative oracle here.
+  for (const [square, piece, label] of [
+    ["h1", "R", "White O-O"],
+    ["a1", "R", "White O-O-O"],
+    ["h8", "r", "Black O-O"],
+    ["a8", "r", "Black O-O-O"]
+  ]) {
+    assert.equal(hasExpectedCastlingRook({}, square, piece), false, `${label} must reject a missing rook`);
+    assert.equal(hasExpectedCastlingRook({ [square]: piece }, square, piece), true, `${label} must accept the expected rook`);
+  }
+
+  // EXECUTABLE LOCAL BEHAVIOR: all legal promotion colors, choices, and move
+  // types remain accepted by the bundled chess.js rules reference.
+  for (const promotion of ["q", "r", "b", "n"]) {
+    const whiteQuiet = new Chess("4k3/P7/8/8/8/8/8/4K3 w - - 0 1");
+    assert.ok(whiteQuiet.move({ from: "a7", to: "a8", promotion }), `White quiet ${promotion} promotion must remain supported`);
+    const blackQuiet = new Chess("4k3/8/8/8/8/8/p7/4K3 b - - 0 1");
+    assert.ok(blackQuiet.move({ from: "a2", to: "a1", promotion }), `Black quiet ${promotion} promotion must remain supported`);
+    const whiteCapture = new Chess("1r2k3/P7/8/8/8/8/8/4K3 w - - 0 1");
+    assert.ok(whiteCapture.move({ from: "a7", to: "b8", promotion }), `White capture ${promotion} promotion must remain supported`);
+    const blackCapture = new Chess("4k3/8/8/8/8/8/p7/1R2K3 b - - 0 1");
+    assert.ok(blackCapture.move({ from: "a2", to: "b1", promotion }), `Black capture ${promotion} promotion must remain supported`);
+  }
+
+  // MODEL TEST: suffix legality at the authoritative SQL contract boundary.
+  for (const piece of ["N", "B", "R", "Q", "K"]) {
+    assert.equal(acceptsPromotionContract({ piece, toRank: 3, suffix: "q" }), false,
+      `${piece} cannot use a promotion suffix`);
+  }
+  for (const suffix of ["q", "r", "b", "n"]) {
+    assert.equal(acceptsPromotionContract({ piece: "P", toRank: 8, suffix }), true, `White ${suffix} promotion is valid`);
+    assert.equal(acceptsPromotionContract({ piece: "p", toRank: 1, suffix }), true, `Black ${suffix} promotion is valid`);
+  }
+  assert.equal(acceptsPromotionContract({ piece: "P", toRank: 8 }), false, "White promotion requires a suffix");
+  assert.equal(acceptsPromotionContract({ piece: "p", toRank: 1 }), false, "Black promotion requires a suffix");
+  assert.equal(acceptsPromotionContract({ piece: "P", toRank: 8, suffix: "x" }), false, "malformed promotion suffix is rejected");
+  assert.equal(acceptsPromotionContract({ piece: "P", toRank: 7, suffix: "q" }), false, "premature promotion suffix is rejected");
+
+  // EXECUTABLE LOCAL BEHAVIOR: supported terminal positions are recognized by
+  // the bundled rules engine. SQL settlement remains a dedicated E2E concern.
+  const checkmateGame = new Chess();
+  ["f3", "e5", "g4", "Qh4#"].forEach((move) => checkmateGame.move(move));
+  assert.equal(checkmateGame.isCheckmate(), true, "reference checkmating move is terminal");
+  const stalemateGame = new Chess("k7/8/1QK5/8/8/8/8/8 w - - 0 1");
+  stalemateGame.move({ from: "b6", to: "c7" });
+  assert.equal(stalemateGame.isStalemate(), true, "reference stalemating move is terminal");
+  const fiftyMoveGame = new Chess("7k/8/8/8/8/8/8/KR6 w - - 99 1");
+  fiftyMoveGame.move({ from: "b1", to: "b2" });
+  assert.equal(fiftyMoveGame.isDrawByFiftyMoves(), true, "reference fifty-move position is terminal");
+  const insufficientMaterialGame = new Chess("4k3/8/8/8/8/8/8/4K3 w - - 0 1");
+  assert.equal(insufficientMaterialGame.isInsufficientMaterial(), true, "reference insufficient-material position is terminal");
+  const repetitionGame = new Chess();
+  ["Nf3", "Nf6", "Ng1", "Ng8", "Nf3", "Nf6", "Ng1", "Ng8"].forEach((move) => repetitionGame.move(move));
+  assert.equal(repetitionGame.isThreefoldRepetition(), true, "reference threefold-repetition position is terminal");
+
+  // MODEL TEST: both abort encodings share one server-owned board-ply rule,
+  // independent of rated/casual classification and non-board history signals.
+  for (const gameType of ["rated", "casual"]) {
+    for (const action of ["__abort", "__result:aborted:early_abort"]) {
+      assert.equal(abortAllowedByAuthoritativePlies({ moves: [], action, gameType }), true,
+        `${gameType} ${action} is permitted at zero board plies`);
+      assert.equal(abortAllowedByAuthoritativePlies({ moves: ["__draw_offer:w", "e2e4"], action, gameType }), true,
+        `${gameType} ${action} is permitted at one board ply`);
+      assert.equal(abortAllowedByAuthoritativePlies({ moves: ["e2e4", "e7e5"], action, gameType }), false,
+        `${gameType} ${action} is rejected at two board plies`);
+      assert.equal(abortAllowedByAuthoritativePlies({ moves: ["e2e4", "e7e5", "g1f3"], action, gameType }), false,
+        `${gameType} ${action} is rejected after two board plies`);
+    }
+  }
+
+  // SOURCE CONTRACT ASSERTION: these checks establish migration structure,
+  // validation ordering, and reason selection. They do not prove PostgreSQL
+  // rollback, locking, atomicity, or exactly-once settlement behavior.
+  const savePositionDefinition = p0IntegrityMigration.slice(
+    p0IntegrityMigration.indexOf("create or replace function public.save_game_challenge_position")
+  );
+  assert.match(savePositionDefinition, /select \* into found from public\.game_challenges where code = upper\(trim\(p_code\)\) for update/,
+    "all move, timeout, result, resignation, expiry, and duplicate paths serialize on the game row");
+  assert.match(savePositionDefinition, /select count\(\*\) into board_move_count[\s\S]*?where item\.value ~ '\^\[a-h\]\[1-8\]\[a-h\]\[1-8\]\[qrbn\]\?\$'/,
+    "abort eligibility is based on authoritative board plies");
+  assert.match(savePositionDefinition, /new_item = '__abort'[\s\S]*?board_move_count >= 2[\s\S]*?Abort is only available before move 2/,
+    "direct abort is rejected after the opening ply window");
+  assert.match(savePositionDefinition, /split_part\(new_item, ':', 2\) = 'aborted'[\s\S]*?board_move_count >= 2[\s\S]*?Abort is only available before move 2/,
+    "result-marker abort uses the same server rule");
+  const directAbortStart = savePositionDefinition.indexOf("elsif new_item = '__abort'");
+  const resultMarkerStart = savePositionDefinition.indexOf("elsif new_item ~ '^__result:");
+  const actionMutationStart = savePositionDefinition.indexOf("update public.game_challenges set moves = p_moves", resultMarkerStart);
+  assert.ok(directAbortStart > 0 && resultMarkerStart > directAbortStart && actionMutationStart > resultMarkerStart,
+    "both abort representations are validated before any submitted action is written");
+  assert.doesNotMatch(savePositionDefinition.slice(directAbortStart, actionMutationStart), /game_type\s*=/,
+    "rated and casual games use the same authoritative abort window");
+  assert.match(savePositionDefinition.slice(directAbortStart, actionMutationStart), /completion_result := 'aborted'[\s\S]*?completion_termination := 'aborted'/,
+    "an eligible early abort reaches the idempotent finalizer as an abort");
+  assert.match(savePositionDefinition, /terminal_state := public\.ns_chess_position_status\(p_fen\)[\s\S]*?completion_termination := 'checkmate'[\s\S]*?completion_termination := 'stalemate'[\s\S]*?completion_termination := 'fifty-move rule'[\s\S]*?completion_termination := 'insufficient material'[\s\S]*?completion_termination := 'threefold repetition'/,
+    "accepted moves derive every supported mandatory result on the server");
+  const acceptedMovePath = savePositionDefinition.slice(
+    savePositionDefinition.indexOf("if new_item ~ '^[a-h][1-8][a-h][1-8][qrbn]?$' then"),
+    savePositionDefinition.indexOf("if p_fen <> found.fen or p_move_applied")
+  );
+  assert.match(acceptedMovePath, /update public\.game_challenges set[\s\S]*?terminal_state := public\.ns_chess_position_status\(p_fen\)[\s\S]*?if completion_result is not null then[\s\S]*?finalize_game_challenge\(found\.id, completion_result, completion_termination\)/,
+    "the accepted-move branch invokes the finalizer before returning its authoritative payload");
+  assert.match(savePositionDefinition, /if found\.status = 'completed' then return public\.challenge_payload\(found\); end if;/,
+    "duplicate terminal requests return the immutable authoritative result");
+  assert.doesNotMatch(savePositionDefinition, /case when completion_result = 'draw' then 'draw agreement' when completion_result = 'aborted' then 'aborted' else 'resignation' end/,
+    "validated checkmate and non-agreement draws must keep their real termination reason");
+  assert.doesNotMatch(p0IntegrityMigration, /create or replace function public\.ns_chess_(?:board_fen|en_passant_capture_is_legal)\(/,
+    "the Phase 4 canonical en-passant serializer remains untouched");
+
+  // REQUIRES POSTGRESQL / DEDICATED E2E: execute this migration against the
+  // approved E2E project to prove SQL rejection rollback, row locks, atomic
+  // terminal finalization, and exactly-once settlement under competing calls.
+
   // Friend Challenge route setup can run before Supabase session hydration.
   // The invite must queue, replay after authentication, and remain idempotent
   // when setup/auth callbacks both attempt the same hydration.
@@ -486,6 +674,19 @@ async function run() {
   assert.match(hardeningMigration, /p_expected_revision is not null and p_expected_revision <> found\.revision/);
   assert.match(hardeningMigration, /applied := public\.ns_chess_apply_move\(found\.fen, new_item\)/);
   assert.match(hardeningMigration, /applied ->> 'fen' <> p_fen/);
+  for (const signature of [
+    "ns_chess_apply_move(text, text)",
+    "save_game_challenge_position(text, text, jsonb, text, boolean, bigint)",
+    "finalize_game_challenge(uuid, text, text)",
+    "expire_game_challenges()",
+    "challenge_payload(public.game_challenges)"
+  ]) {
+    const escaped = signature.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    assert.match(p0IntegrityMigration, new RegExp(`revoke all on function public\\.${escaped} from public, anon`, "i"),
+      `${signature} explicitly removes the stale direct anon grant`);
+  }
+  assert.match(p0IntegrityMigration, /grant execute on function public\.save_game_challenge_position\(text, text, jsonb, text, boolean, bigint\) to authenticated;/i,
+    "only authenticated callers retain the game-position RPC");
   assert.match(hardeningMigration, /select \* into found from public\.finalize_game_challenge\(found\.id/);
   const foundationSql = fs.readFileSync(path.join(root, "supabase", "friends.sql"), "utf8");
   const readmeSource = fs.readFileSync(path.join(root, "README.md"), "utf8");
@@ -498,6 +699,8 @@ async function run() {
   assert.match(foundationSql, /drop function if exists public\.save_game_challenge_position\(text, text, jsonb, text, boolean, bigint\);/i);
   assert.match(readmeSource, /20260819_release_candidate_security_hardening\.sql[\s\S]{0,240}mandatory/i);
   assert.match(deploymentChecklist, /20260819_release_candidate_security_hardening\.sql[\s\S]{0,180}before enabling multiplayer/i);
+  assert.match(readmeSource, /20260912_multiplayer_fen_en_passant_contract\.sql[\s\S]{0,180}20260914_phase5_p0_multiplayer_integrity\.sql/i);
+  assert.match(deploymentChecklist, /20260914_phase5_p0_multiplayer_integrity\.sql[\s\S]{0,220}castling[\s\S]{0,220}terminal/i);
   assert.match(hardeningMigration, /applied ->> 'fen' <> p_fen/);
 
   console.log("multiplayer-regression: synchronization, server-authority, E2E-state, and friend-auth hydration checks passed");

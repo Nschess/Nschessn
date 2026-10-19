@@ -23,7 +23,7 @@ const evidenceFields = [
   ["migrationSequenceApproved", "A DBA approved an explicit migration sequence/reconciliation plan without automated history repair."],
   ["backupAndRestoreDrillVerified", "PITR/backup coverage and a restore drill were verified with a named recovery owner."],
   ["githubPagesSettingsVerified", "Owner verified repository Pages settings do not publish this application, or are isolated from the production origin."],
-  ["ciNode20AndProtectionVerified", "Node 20 CI checks, required branch protections, and deployment-environment approvals were verified."],
+  ["ciNode24AndProtectionVerified", "Node 24 CI checks, required branch protections, and deployment-environment approvals were verified."],
   ["adminApiScopeResolved", "The unimplemented /api/admin/* routes are either intentionally disabled/unreachable or separately implemented and reviewed."],
   ["releaseOwnerApprovalRecorded", "The release owner approved the deployment and rollback window."]
 ];
@@ -33,8 +33,8 @@ const preparedOverlaySha256 = Object.freeze({
   "scripts/verify-site.js": "8f67d202ffa632ec90c63da8f1772292deac1498997c7bf915eb3319848d9f56",
   "scripts/auth-logout-regression.js": "33672589173c2d88a425ad816f55a53c15551b68f02fb27479673b1c54c19f02",
   "scripts/review-fullscreen-regression.js": "9617c93fa0214bbd0822d71d54b226d1492c7023d6b0352bc0f4a0c78985d949",
-  ".github/workflows/deploy-pages.yml": "0e47af2a951be18cdf9e8abf72c830208697fbcf745143a90e0c77573d4e3736",
-  ".github/workflows/verify.yml": "1fb4f2b59cd9cadd5f1acc2337b713ba1826d66fba74b56c1efc12a3ab9ba5f3",
+  ".github/workflows/deploy-pages.yml": "d3ff851eba0fff96be56f4a84bbb218366206b148203bd85b97048c32ee1ca42",
+  ".github/workflows/verify.yml": "fd37a12a1eb3a4fe12af7cc6c8d1506d29339cbc0ca636ace6fc8c5b43669417",
   "scripts/public-admin-beta-regression.cjs": "233ba66bb2b52633462841b9ccdc38a18501e3a3cf83210d92c55ac64ee6b4a4",
   "scripts/public-admin-beta-browser-regression.cjs": "5cb22b4cdf5d7ed30d89a74de12d8726ed8e6c84893363864079a21b5f25854c",
   "scripts/api-release-regression.cjs": "258f4a6677b0e9f85e9df6e957ac71ce0de9c534e5b8d46b038ecd320cadb9d1",
@@ -147,11 +147,11 @@ function applyPreparedCandidateOverlays(sourceRoot) {
 
   const packagePath = path.join(sourceRoot, "package.json");
   let packageJson = fs.readFileSync(packagePath, "utf8");
-  packageJson = replaceExactlyOnce(packageJson, /("description"\s*:\s*"[^"]+"\s*,\r?\n)(\s*"scripts"\s*:)/, "$1  \"engines\": { \"node\": \"20.x\" },\n$2", "Node 20 package engine declaration");
+  packageJson = replaceExactlyOnce(packageJson, /("description"\s*:\s*"[^"]+"\s*,\r?\n)(\s*"scripts"\s*:)/, "$1  \"engines\": { \"node\": \"24.x\" },\n$2", "Node 24 package engine declaration");
   fs.writeFileSync(packagePath, packageJson);
   const lockPath = path.join(sourceRoot, "package-lock.json");
   let packageLock = fs.readFileSync(lockPath, "utf8");
-  packageLock = replaceExactlyOnce(packageLock, /("version"\s*:\s*"[^"]+"\s*,\r?\n)(\s*"devDependencies"\s*:)/, "$1      \"engines\": { \"node\": \"20.x\" },\n$2", "Node 20 lockfile engine declaration");
+  packageLock = replaceExactlyOnce(packageLock, /("version"\s*:\s*"[^"]+"\s*,\r?\n)(\s*"devDependencies"\s*:)/, "$1      \"engines\": { \"node\": \"24.x\" },\n$2", "Node 24 lockfile engine declaration");
   fs.writeFileSync(lockPath, packageLock);
 
   const currentApp = fs.readFileSync(path.join(repo, "assets", "app.js"), "utf8");
@@ -202,7 +202,7 @@ record(sourceIdentityOk ? "PASS" : "BLOCKED", committedCandidate ? "Committed ca
   : actualHead ? `expected ${RELEASE_COMMIT}; found ${actualHead}` : "could not determine HEAD");
 
 const nodeMajor = Number(process.versions.node.split(".")[0]);
-record(nodeMajor === 20 ? "PASS" : "BLOCKED", "Node.js runtime", `required major 20; current runtime is ${process.versions.node}`);
+record(nodeMajor === 24 ? "PASS" : "BLOCKED", "Node.js runtime", `required major 24; current runtime is ${process.versions.node}`);
 
 const evidence = readEvidence(evidencePath);
 for (const [key, label] of evidenceFields) {
@@ -266,12 +266,12 @@ try {
 
     const packageJson = JSON.parse(fs.readFileSync(path.join(sourceRoot, "package.json"), "utf8"));
     const packageLock = JSON.parse(fs.readFileSync(path.join(sourceRoot, "package-lock.json"), "utf8"));
-    const packageNode20 = packageJson.engines?.node === "20.x"
-      && packageLock.packages?.[""]?.engines?.node === "20.x";
-    record(packageNode20 ? "PASS" : "BLOCKED", "Node 20 deployment declaration", packageNode20 ? "package.json and lockfile both pin Vercel/build runtime compatibility to Node 20.x" : "package.json and package-lock.json must both declare Node 20.x");
+    const packageNode24 = packageJson.engines?.node === "24.x"
+      && packageLock.packages?.[""]?.engines?.node === "24.x";
+    record(packageNode24 ? "PASS" : "BLOCKED", "Node 24 deployment declaration", packageNode24 ? "package.json and lockfile both pin Vercel/build runtime compatibility to Node 24.x" : "package.json and package-lock.json must both declare Node 24.x");
 
     const verifyWorkflow = fs.readFileSync(path.join(sourceRoot, ".github", "workflows", "verify.yml"), "utf8");
-    const ciNode20 = /node-version:\s*20\b/.test(verifyWorkflow);
+    const ciNode24 = /node-version:\s*24\b/.test(verifyWorkflow);
     const ciAdminRegression = /node scripts\/public-admin-beta-regression\.cjs/.test(verifyWorkflow);
     const ciAdminBrowserRegression = /node scripts\/public-admin-beta-browser-regression\.cjs/.test(verifyWorkflow);
     const ciApiRegression = /node scripts\/api-release-regression\.cjs/.test(verifyWorkflow);
@@ -280,7 +280,7 @@ try {
       && /playwright install --with-deps chromium/.test(verifyWorkflow);
     const avoidsDuplicateFixturePreflight = /node scripts\/e2e-runner\.cjs matchmaking --required --environment-preflighted/.test(verifyWorkflow)
       && !/npm run test:matchmaking-live/.test(verifyWorkflow);
-    record(ciNode20 && ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 20=" + ciNode20 + "; Admin/API/logout/fullscreen regressions=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
+    record(ciNode24 && ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; Admin/API/logout/fullscreen regressions=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
 
     const helper = fs.readFileSync(path.join(apiRoot, "_supabase.js"), "utf8");
     const authConfig = fs.readFileSync(path.join(apiRoot, "auth-config.js"), "utf8");
