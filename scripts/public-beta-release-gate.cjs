@@ -331,6 +331,43 @@ try {
       && trainingHubPageErrorsFailTheTest
       && /npm run test:training-hub-browser/.test(verifyWorkflow)
       && /playwright install --with-deps chromium/.test(verifyWorkflow);
+    const dailyPuzzleFixtureBrowserPath = path.join(sourceRoot, "scripts", "daily-puzzle-fixture-browser-e2e.cjs");
+    const dailyPuzzleFixtureBrowserSource = fs.existsSync(dailyPuzzleFixtureBrowserPath)
+      ? fs.readFileSync(dailyPuzzleFixtureBrowserPath, "utf8")
+      : "";
+    const dailyPuzzleFixtureBrowserPackageScript = packageJson.scripts?.["test:daily-puzzle-fixture-browser"]
+      === "node scripts/daily-puzzle-fixture-browser-e2e.cjs";
+    const dailyPuzzleFixtureBrowserIsSafe = /E2E_SUPABASE_URL:\s*""/.test(dailyPuzzleFixtureBrowserSource)
+      && /E2E_SUPABASE_ANON_KEY:\s*""/.test(dailyPuzzleFixtureBrowserSource)
+      && /context\.route\("https:\/\/\*\*\/\*"/.test(dailyPuzzleFixtureBrowserSource)
+      && /return route\.abort\(\)/.test(dailyPuzzleFixtureBrowserSource)
+      && /page\.on\("pageerror"/.test(dailyPuzzleFixtureBrowserSource)
+      && /assert\.deepEqual\(pageErrors, \[\], `Daily Puzzle browser acceptance raised uncaught JavaScript errors:/.test(dailyPuzzleFixtureBrowserSource)
+      && /PASS rejected move visibly restores the confirmed board/.test(dailyPuzzleFixtureBrowserSource)
+      && /PASS move request error restores the server position and tells the user it was not confirmed/.test(dailyPuzzleFixtureBrowserSource)
+      && /failNextSubmission/.test(dailyPuzzleFixtureBrowserSource)
+      && /failNextDailyRead/.test(dailyPuzzleFixtureBrowserSource)
+      && /PASS failed Daily refresh shows an unavailable state and retry reconnects/.test(dailyPuzzleFixtureBrowserSource)
+      && /recoveryFeedback: revisionConflict/.test(app)
+      && /recoveryFeedback && !response\.completed/.test(app)
+      && /PASS correct move completes once/.test(dailyPuzzleFixtureBrowserSource)
+      && /rejectedBoard\.f7\.endsWith\(":wq"\)/.test(dailyPuzzleFixtureBrowserSource)
+      && /completedBoard\.g7\.endsWith\(":wq"\)/.test(dailyPuzzleFixtureBrowserSource)
+      && /PASS A→B switch/.test(dailyPuzzleFixtureBrowserSource)
+      && /PASS B→A switch/.test(dailyPuzzleFixtureBrowserSource)
+      && /hasTouch:\s*true/.test(dailyPuzzleFixtureBrowserSource)
+      && /async function playUciByKeyboard/.test(dailyPuzzleFixtureBrowserSource)
+      && /async function playUciByTouch/.test(dailyPuzzleFixtureBrowserSource)
+      && /geometry\.pageWidth <= viewport\.width \+ 1/.test(dailyPuzzleFixtureBrowserSource)
+      && /geometry\.retry\.width >= 43\.5 && geometry\.retry\.height >= 43\.5/.test(dailyPuzzleFixtureBrowserSource)
+      && /holdNextSubmission/.test(dailyPuzzleFixtureBrowserSource)
+      && /releasePendingSubmission/.test(dailyPuzzleFixtureBrowserSource)
+      && /late Account B completion must not repaint Account A's canonical XP/.test(dailyPuzzleFixtureBrowserSource)
+      && /PASS delayed B completion response cannot repaint A/.test(dailyPuzzleFixtureBrowserSource)
+      && /keyboard completion and touch rejection work/.test(dailyPuzzleFixtureBrowserSource);
+    const ciDailyPuzzleFixtureBrowser = dailyPuzzleFixtureBrowserPackageScript && dailyPuzzleFixtureBrowserIsSafe
+      && /npm run test:daily-puzzle-fixture-browser/.test(verifyWorkflow)
+      && /playwright install --with-deps chromium/.test(verifyWorkflow);
     const ciSiteBuildAssets = /node scripts\/verify-site\.js/.test(verifyWorkflow)
       && /node scripts\/build-pages\.js/.test(verifyWorkflow)
       && /node scripts\/check-deploy-assets\.js dist/.test(verifyWorkflow);
@@ -338,8 +375,9 @@ try {
       && !/npm run test:matchmaking-live/.test(verifyWorkflow);
     const offlineCiContracts = ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression
       && ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression
-      && ciFullscreenRegression && ciAccessibilityRegression && ciTrainingHubBrowser && ciRecoveryRegression && ciLearningSecurity && ciDailyLoopRegression && ciSiteBuildAssets;
-    record(ciNode24 && offlineCiContracts && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; safety/social/progression/multiplayer=" + (ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression) + "; Admin/API/logout/fullscreen=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; accessible names/touch/no uncaught page errors=" + ciAccessibilityRegression + "; credential-free Training Hub/no uncaught page errors=" + ciTrainingHubBrowser + "; recovery safety=" + ciRecoveryRegression + "; Daily Puzzle/lesson security=" + ciLearningSecurity + "; adaptive Daily Training Hub=" + ciDailyLoopRegression + "; site/build/assets=" + ciSiteBuildAssets + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
+      && ciFullscreenRegression && ciAccessibilityRegression && ciTrainingHubBrowser && ciDailyPuzzleFixtureBrowser
+      && ciRecoveryRegression && ciLearningSecurity && ciDailyLoopRegression && ciSiteBuildAssets;
+    record(ciNode24 && offlineCiContracts && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; safety/social/progression/multiplayer=" + (ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression) + "; Admin/API/logout/fullscreen=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; accessible names/touch/no uncaught page errors=" + ciAccessibilityRegression + "; credential-free Training Hub/no uncaught page errors=" + ciTrainingHubBrowser + "; credential-free Daily Puzzle rejection/completion/account isolation/no uncaught page errors=" + ciDailyPuzzleFixtureBrowser + "; recovery safety=" + ciRecoveryRegression + "; Daily Puzzle/lesson security=" + ciLearningSecurity + "; adaptive Daily Training Hub=" + ciDailyLoopRegression + "; site/build/assets=" + ciSiteBuildAssets + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
 
     const helper = fs.readFileSync(path.join(apiRoot, "_supabase.js"), "utf8");
     const authConfig = fs.readFileSync(path.join(apiRoot, "auth-config.js"), "utf8");

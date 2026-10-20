@@ -52,6 +52,8 @@ jobs:
         run: npm run test:accessibility
       - name: Training Hub presentation acceptance
         run: npm run test:training-hub-browser
+      - name: Authenticated Daily Puzzle fixture acceptance
+        run: npm run test:daily-puzzle-fixture-browser
       - name: Public-beta Admin route browser regression
         run: node scripts/public-admin-beta-browser-regression.cjs
       - name: Multiplayer and matchmaking regressions

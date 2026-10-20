@@ -5144,7 +5144,7 @@
     const realPuzzleTransitions = Object.freeze({
       Loading: new Set(["PlayerTurn", "Failed", "Success", "Completed"]),
       PlayerTurn: new Set(["Loading", "Validate", "OpponentMove"]),
-      Validate: new Set(["Loading", "PlayerTurn", "OpponentMove", "Success", "Failed"]),
+      Validate: new Set(["Loading", "PlayerTurn", "OpponentMove", "Success", "Failed", "Completed"]),
       OpponentMove: new Set(["Loading", "PlayerTurn", "Success", "Failed"]),
       Success: new Set(["Loading", "Completed"]),
       Failed: new Set(["Loading"]),
@@ -5206,7 +5206,7 @@
       };
     }
 
-    async function hydrateAuthoritativeDailyPuzzle({ reason = "open" } = {}) {
+    async function hydrateAuthoritativeDailyPuzzle({ reason = "open", recoveryFeedback = "" } = {}) {
       const provider = getAuthProvider();
       if (!isAuthenticatedDailyPuzzle() || !provider?.getDailyPuzzle) return null;
       const accountId = String(applicationAuthAccount?.authUserId || applicationAuthAccount?.publicId || "");
@@ -5264,6 +5264,10 @@
           renderBeginnerProgress();
         }
         else if (response.completed) void refreshPlayerProgression();
+        if (recoveryFeedback && !response.completed) {
+          const recoveryMessage = document.getElementById("realPuzzleFeedback");
+          if (recoveryMessage) recoveryMessage.textContent = recoveryFeedback;
+        }
         return dailyServerRuntime;
       } catch (error) {
         if (requestEpoch !== dailyRequestEpoch || viewEpoch !== dailyViewEpoch) return null;
@@ -5315,29 +5319,37 @@
           renderHomeDashboard();
           renderBeginnerProgress();
         }
+        let feedbackText = "";
+        let boardFeedbackClass = "";
         if (response.completed) {
           setRealPuzzlePhase("Completed");
-          document.getElementById("realPuzzleFeedback").textContent = "Daily Puzzle complete. Your progress is saved.";
+          feedbackText = "Daily Puzzle complete. Your progress is saved.";
         } else if (response.accepted === false) {
           setRealPuzzlePhase("PlayerTurn");
-          document.getElementById("realPuzzleFeedback").textContent = "Not the server-verified move. Try again from the confirmed position.";
-          flashPuzzleBoard("is-wrong", "realPuzzleBoard");
+          feedbackText = "Not the server-verified move. Try again from the confirmed position.";
+          boardFeedbackClass = "is-wrong";
         } else {
           setRealPuzzlePhase("PlayerTurn");
-          document.getElementById("realPuzzleFeedback").textContent = "Good move. Continue from the confirmed position.";
-          flashPuzzleBoard("is-correct", "realPuzzleBoard");
+          feedbackText = "Good move. Continue from the confirmed position.";
+          boardFeedbackClass = "is-correct";
         }
         renderRealPuzzle();
+        const feedback = document.getElementById("realPuzzleFeedback");
+        if (feedback) feedback.textContent = feedbackText;
+        if (boardFeedbackClass) flashPuzzleBoard(boardFeedbackClass, "realPuzzleBoard");
       } catch (error) {
         if (requestEpoch !== dailyRequestEpoch || viewEpoch !== dailyViewEpoch) return;
         if (dailyPendingSubmissionId !== submissionId) return;
         dailyPendingSubmissionId = "";
         if (dailyServerRuntime?.pendingSubmissionId === submissionId) dailyServerRuntime.pendingSubmissionId = "";
-        if (String(error?.code || "") === "40001" || /changed on another device|revision/i.test(String(error?.message || ""))) {
-          await hydrateAuthoritativeDailyPuzzle({ reason: "retry" });
-          return;
-        }
-        await hydrateAuthoritativeDailyPuzzle({ reason: "retry" });
+        const revisionConflict = String(error?.code || "") === "40001"
+          || /changed on another device|revision/i.test(String(error?.message || ""));
+        await hydrateAuthoritativeDailyPuzzle({
+          reason: "retry",
+          recoveryFeedback: revisionConflict
+            ? "Today's position changed. The latest verified board is ready."
+            : "We couldn't confirm that move. The latest verified position is restored; try again."
+        });
       }
     }
     // The first interactive lesson pilots use the server verifier as their
@@ -33534,6 +33546,12 @@
       if (realPuzzleMode === "Daily") {
         dailyViewEpoch += 1;
         void hydrateAuthoritativeDailyPuzzle({ reason: "account" });
+      } else if (document.getElementById("puzzles")?.classList.contains("is-active-panel")) {
+        // Account workspace hydration can change the saved puzzle mode (for
+        // example, Daily for Account A and Trainer for Account B). Repaint the
+        // open board after switching so the previous account's board cannot
+        // remain visible beneath the new account header.
+        renderRealPuzzle();
       }
       const activeLesson = getTutorialLesson?.();
       if (activeLesson && authenticatedLessonPilotIds.has(String(activeLesson.id || ""))) {
