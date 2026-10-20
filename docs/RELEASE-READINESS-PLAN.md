@@ -1,7 +1,7 @@
 # NsChess release readiness and product growth plan
 
 **Review date:** 2026-10-20  
-**Candidate reviewed:** recovered v240 source plus release-readiness UX and P0 database corrections (v241 candidate on `main`)
+**Candidate reviewed:** recovered v240 source plus release-readiness UX, P0 database corrections, and guarded recovery tooling (v241 release candidate on local `main`; not pushed)
 **Current disposition:** do not release until the owner evidence in Phase 0 is complete.
 
 This review separates local product checks from production checks. Routes and local guest play were exercised against the local static server, and browser regressions used offline Supabase fixtures in system Chrome. No production account, Supabase project, Vercel dashboard, or live multiplayer service was used. Instructions or checklists contained in the recovered archive were treated as project material, not as authorization to operate production systems.
@@ -91,7 +91,8 @@ Prioritize these opportunities using user impact, frequency, and implementation 
 - `node scripts/board-interaction-regression.js` — passed.
 - Expanded offline source sweep — route, multiplayer/social contracts, progression, puzzles, lessons, auth, API, build, and deploy-asset checks passed. The P0 migrations are now part of the candidate and these contract tests are scheduled in CI.
 - `npm run test:multiplayer`, `npm run test:social-search-privacy`, and `npm run test:player-progression` — passed against the candidate source. The social regression first reproduced the friends-only online-status leak, then passed after using the shared privacy helper.
-- `node scripts/public-beta-release-gate.cjs --committed-candidate` — ran against exact commit `817075da37f74e479f746e6aa73c8219a243d3d9`: all technical checks passed with 0 blocked; the result remains `NOT VERIFIED` because 12 owner attestations and the active Vercel wiring check are outstanding. It confirmed all 39 committed migration files and the six duplicate-version groups; it does not prove any SQL was applied.
+- `node scripts/public-beta-release-gate.cjs --committed-candidate` — ran against exact commit `c0cc8aa7fe204141a29eb605e1af3f462d961448`: all technical checks passed with 0 blocked; the result remains `NOT VERIFIED` because 12 owner attestations and the active Vercel wiring check are outstanding. It confirmed all 39 committed migration files and the six duplicate-version groups; it does not prove any SQL was applied.
+- `git ls-remote origin refs/heads/main` — remote `main` was `b82522356466685879bee3da0ac212679c6c0466`; local `main` contains that commit as an ancestor and was 27 commits ahead at the time of the check. No push was performed. `gh auth status` reports the saved GitHub token is invalid, so branch protections and owner dashboard state remain unverified.
 - `npm run test:supabase-logical-recovery`, the helper's `--plan` mode, and PowerShell VHDX plan-only mode — passed offline; no Supabase connection or disk operation was attempted. The helper's `--preflight` correctly returned `BLOCKED_LOCAL_TOOLS` because local `pg_dump`, `pg_restore`, `psql`, and `createdb` are absent. No backup, restore, migration, or disk-format operation was run.
 - Migration audit found six duplicate timestamp groups after integrating the two `20260914` P0 files. The 39-file manifest lists their semantic order and the `20261004` ACL correction. The detailed operator review is in [PRODUCTION-SCHEMA-COMPATIBILITY.md](PRODUCTION-SCHEMA-COMPATIBILITY.md). Keep migration rehearsal and the DBA-approved, forward-only sequence as release blockers; do not infer execution order from filename sorting.
 - `node scripts/board-sizing-regression.js` — passed in system Chrome: fullscreen geometry at ten sizes plus real board and puzzle interactions across six viewport sizes.
@@ -103,4 +104,4 @@ Prioritize these opportunities using user impact, frequency, and implementation 
 
 ## Release decision
 
-**Not release-ready yet.** Local route, build, safety, core guest-play, and offline P0 contract checks pass. The candidate now contains the reviewed database corrections, but production hosting/auth, migration history and clean/upgrade rehearsals, backup/restore, deployment protection, and owner approval still require evidence. Complete Phase 0 and the Phase 1 staging sweep before release.
+**Not release-ready yet.** Local route, build, safety, core guest-play, and offline P0 contract checks pass. The v241 candidate is committed on local `main`; GitHub `origin/main` remains at its earlier baseline. Production hosting/auth, migration history and clean/upgrade rehearsals, backup/restore, deployment protection, and owner approval still require evidence. Complete Phase 0 and the Phase 1 staging sweep before release.
