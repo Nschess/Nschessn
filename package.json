@@ -25,6 +25,7 @@
     "test:social-search-privacy": "node scripts/social-search-privacy-regression.js",
     "test:player-progression": "node scripts/player-progression-regression.js",
     "test:supabase-logical-recovery": "node scripts/supabase-logical-recovery-regression.cjs",
+    "test:learning-security": "node scripts/daily-puzzle-security-regression.js && node scripts/daily-puzzle-verifier-regression.js && node scripts/lesson-task-security-regression.js && node scripts/lesson-task-verifier-regression.js && node scripts/lesson-task-choice-regression.js && node scripts/lesson-task-capability-regression.js && node scripts/lesson-acceptance-runner-regression.cjs",
     "test:lesson-acceptance": "node scripts/lesson-acceptance-runner.cjs",
     "test:daily-puzzle-client": "node scripts/daily-puzzle-client-regression.js",
     "test:matchmaking-live": "npm run test:environment && node scripts/e2e-runner.cjs matchmaking --required --environment-preflighted",

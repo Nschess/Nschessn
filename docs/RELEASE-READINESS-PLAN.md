@@ -36,6 +36,7 @@ This review separates local product checks from production checks. Routes and lo
 - Hardened the canonical profile bootstrap and added three P0 forward corrections to the candidate: owner-only raw profile reads; server-authoritative multiplayer terminal handling; key-based social RPCs/search with the shared friends-only presence rule; and removal of a stale anon EXECUTE grant from the progression snapshot.
 - Added regression contracts for friends-only presence in search and scheduled the social/privacy, progression, multiplayer, and matchmaking regressions in CI.
 - Tightened the recovery helper's libpq service-file allowlist, required full TLS hostname verification for production, restricted local restore to literal loopback IPs, and added its no-credential offline regression to CI. This verifies guards only; it is not a database restore drill.
+- Added an offline `test:learning-security` suite for Daily Puzzle and server-verified lesson migration/model contracts to CI, and made the release gate enforce that wiring. It validates source and deterministic models, not actual PostgreSQL execution.
 
 ## Target plan
 

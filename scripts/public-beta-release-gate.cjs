@@ -280,9 +280,21 @@ try {
       && /playwright install --with-deps chromium/.test(verifyWorkflow);
     const recoveryPackageScript = packageJson.scripts?.["test:supabase-logical-recovery"] === "node scripts/supabase-logical-recovery-regression.cjs";
     const ciRecoveryRegression = recoveryPackageScript && /npm run test:supabase-logical-recovery/.test(verifyWorkflow);
+    const learningSecurityFiles = [
+      "scripts/daily-puzzle-security-regression.js",
+      "scripts/daily-puzzle-verifier-regression.js",
+      "scripts/lesson-task-security-regression.js",
+      "scripts/lesson-task-verifier-regression.js",
+      "scripts/lesson-task-choice-regression.js",
+      "scripts/lesson-task-capability-regression.js",
+      "scripts/lesson-acceptance-runner-regression.cjs"
+    ];
+    const learningSecurityPackageScript = typeof packageJson.scripts?.["test:learning-security"] === "string"
+      && learningSecurityFiles.every((file) => packageJson.scripts["test:learning-security"].includes(file));
+    const ciLearningSecurity = learningSecurityPackageScript && /npm run test:learning-security/.test(verifyWorkflow);
     const avoidsDuplicateFixturePreflight = /node scripts\/e2e-runner\.cjs matchmaking --required --environment-preflighted/.test(verifyWorkflow)
       && !/npm run test:matchmaking-live/.test(verifyWorkflow);
-    record(ciNode24 && ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression && ciRecoveryRegression && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; Admin/API/logout/fullscreen regressions=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; recovery safety regression=" + ciRecoveryRegression + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
+    record(ciNode24 && ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression && ciRecoveryRegression && ciLearningSecurity && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; Admin/API/logout/fullscreen regressions=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; recovery safety regression=" + ciRecoveryRegression + "; Daily Puzzle/lesson security regressions=" + ciLearningSecurity + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
 
     const helper = fs.readFileSync(path.join(apiRoot, "_supabase.js"), "utf8");
     const authConfig = fs.readFileSync(path.join(apiRoot, "auth-config.js"), "utf8");
