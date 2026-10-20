@@ -13,8 +13,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { chromium } = require("playwright");
+const { launchChromium } = require("./playwright-runtime.cjs");
 const { loadPublicEnvironment, requiredConfiguration, EnvironmentBlockedError } = require("./test-environment.cjs");
-const { assertApprovedE2EProject, parseEnvFile } = require("./e2e-config.cjs");
+const { assertApprovedE2EProject } = require("./e2e-config.cjs");
 const { startE2EServer } = require("./e2e-local-server.cjs");
 
 const root = path.resolve(__dirname, "..");
@@ -23,7 +24,6 @@ const baseUrl = `http://127.0.0.1:${port}`;
 const live = process.argv.includes("--live");
 const liveOnly = process.argv.includes("--live-only");
 const screenshots = process.env.E2E_SCREENSHOTS === "1";
-const publicE2EEnvironment = parseEnvFile(path.join(root, ".env.e2e"));
 const scopeFlag = process.argv.find((value) => value.startsWith("--scope="));
 const scope = scopeFlag ? scopeFlag.slice("--scope=".length) : "all";
 const scenarioFlag = process.argv.find((value) => value.startsWith("--scenario="));
@@ -189,9 +189,15 @@ async function maybeScreenshot(page, name) {
 async function newFixturePage(browser, viewport, state) {
   const context = await browser.newContext({ viewport, serviceWorkers: "block" });
   await context.addInitScript({ content: fixtureScript(state) });
-  await context.route("https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js", (route) => route.fulfill({ status: 200, contentType: "application/javascript", body: "" }));
-  await context.route("https://fonts.googleapis.com/**", (route) => route.fulfill({ status: 200, contentType: "text/css", body: "" }));
-  await context.route("https://fonts.gstatic.com/**", (route) => route.fulfill({ status: 200, contentType: "font/woff2", body: Buffer.alloc(0) }));
+  await context.route("https://**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.href === "https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js") {
+      return route.fulfill({ status: 200, contentType: "application/javascript", body: "" });
+    }
+    if (url.hostname === "fonts.googleapis.com") return route.fulfill({ status: 200, contentType: "text/css", body: "" });
+    if (url.hostname === "fonts.gstatic.com") return route.fulfill({ status: 200, contentType: "font/woff2", body: Buffer.alloc(0) });
+    return route.abort();
+  });
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(`PAGEERROR ${error.message}`));
   return { context, page };
@@ -430,21 +436,21 @@ async function main() {
     env: {
       ...process.env,
       E2E_PORT: String(port),
-      E2E_SUPABASE_URL: process.env.E2E_SUPABASE_URL || publicE2EEnvironment.E2E_SUPABASE_URL || "",
-      E2E_SUPABASE_ANON_KEY: process.env.E2E_SUPABASE_ANON_KEY || publicE2EEnvironment.E2E_SUPABASE_ANON_KEY || ""
+      E2E_SUPABASE_URL: "",
+      E2E_SUPABASE_ANON_KEY: ""
     },
     stdio: "ignore"
   });
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchChromium(chromium, { headless: true });
   try {
     await new Promise((resolve, reject) => {
       const started = Date.now();
       const timer = setInterval(async () => {
         try {
-          const response = await fetch(`${baseUrl}/api/auth-config`);
+          const response = await fetch(`${baseUrl}/`);
           if (response.ok) { clearInterval(timer); resolve(); }
         } catch {}
-        if (Date.now() - started > 12000) { clearInterval(timer); reject(new Error("Training Hub local browser server did not start.")); }
+        if (Date.now() - started > 12000) { clearInterval(timer); reject(new Error("Credential-free Training Hub static server did not start.")); }
       }, 75);
     });
     if (!liveOnly) await runPresentationAcceptance(browser);

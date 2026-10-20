@@ -50,6 +50,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Accessible names and responsive touch regressions
         run: npm run test:accessibility
+      - name: Training Hub presentation acceptance
+        run: npm run test:training-hub-browser
       - name: Public-beta Admin route browser regression
         run: node scripts/public-admin-beta-browser-regression.cjs
       - name: Multiplayer and matchmaking regressions

@@ -314,6 +314,18 @@ try {
     const ciLearningSecurity = learningSecurityPackageScript && /npm run test:learning-security/.test(verifyWorkflow);
     const dailyLoopPackageScript = packageJson.scripts?.["test:daily-loop"] === "node scripts/daily-loop-regression.js";
     const ciDailyLoopRegression = dailyLoopPackageScript && /npm run test:daily-loop/.test(verifyWorkflow);
+    const trainingHubBrowserPath = path.join(sourceRoot, "scripts", "training-hub-browser-e2e.cjs");
+    const trainingHubBrowserSource = fs.existsSync(trainingHubBrowserPath)
+      ? fs.readFileSync(trainingHubBrowserPath, "utf8")
+      : "";
+    const trainingHubPackageScript = packageJson.scripts?.["test:training-hub-browser"] === "node scripts/training-hub-browser-e2e.cjs --scope=all";
+    const trainingHubFixtureIsCredentialFree = /E2E_SUPABASE_URL:\s*""/.test(trainingHubBrowserSource)
+      && /E2E_SUPABASE_ANON_KEY:\s*""/.test(trainingHubBrowserSource)
+      && /context\.route\("https:\/\/\*\*\/\*"/.test(trainingHubBrowserSource)
+      && /return route\.abort\(\)/.test(trainingHubBrowserSource);
+    const ciTrainingHubBrowser = trainingHubPackageScript && trainingHubFixtureIsCredentialFree
+      && /npm run test:training-hub-browser/.test(verifyWorkflow)
+      && /playwright install --with-deps chromium/.test(verifyWorkflow);
     const ciSiteBuildAssets = /node scripts\/verify-site\.js/.test(verifyWorkflow)
       && /node scripts\/build-pages\.js/.test(verifyWorkflow)
       && /node scripts\/check-deploy-assets\.js dist/.test(verifyWorkflow);
@@ -321,8 +333,8 @@ try {
       && !/npm run test:matchmaking-live/.test(verifyWorkflow);
     const offlineCiContracts = ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression
       && ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression
-      && ciFullscreenRegression && ciAccessibilityRegression && ciRecoveryRegression && ciLearningSecurity && ciDailyLoopRegression && ciSiteBuildAssets;
-    record(ciNode24 && offlineCiContracts && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; safety/social/progression/multiplayer=" + (ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression) + "; Admin/API/logout/fullscreen=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; screen-reader names/responsive accessibility=" + ciAccessibilityRegression + "; recovery safety=" + ciRecoveryRegression + "; Daily Puzzle/lesson security=" + ciLearningSecurity + "; adaptive Daily Training Hub=" + ciDailyLoopRegression + "; site/build/assets=" + ciSiteBuildAssets + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
+      && ciFullscreenRegression && ciAccessibilityRegression && ciTrainingHubBrowser && ciRecoveryRegression && ciLearningSecurity && ciDailyLoopRegression && ciSiteBuildAssets;
+    record(ciNode24 && offlineCiContracts && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; safety/social/progression/multiplayer=" + (ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression) + "; Admin/API/logout/fullscreen=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; screen-reader names/responsive accessibility=" + ciAccessibilityRegression + "; credential-free Training Hub browser acceptance=" + ciTrainingHubBrowser + "; recovery safety=" + ciRecoveryRegression + "; Daily Puzzle/lesson security=" + ciLearningSecurity + "; adaptive Daily Training Hub=" + ciDailyLoopRegression + "; site/build/assets=" + ciSiteBuildAssets + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
 
     const helper = fs.readFileSync(path.join(apiRoot, "_supabase.js"), "utf8");
     const authConfig = fs.readFileSync(path.join(apiRoot, "auth-config.js"), "utf8");
