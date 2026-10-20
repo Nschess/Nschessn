@@ -4,24 +4,25 @@
 **Candidate reviewed:** recovered v240 source plus release-readiness UX fixes (v241 candidate on `main`)  
 **Current disposition:** do not release until the owner evidence in Phase 0 is complete.
 
-This review separates local product checks from production checks. Routes and local guest play were exercised against the local static server. No production account, Supabase project, Vercel dashboard, or live multiplayer service was used. Instructions or checklists contained in the recovered archive were treated as project material, not as authorization to operate production systems.
+This review separates local product checks from production checks. Routes and local guest play were exercised against the local static server, and browser regressions used offline Supabase fixtures in system Chrome. No production account, Supabase project, Vercel dashboard, or live multiplayer service was used. Instructions or checklists contained in the recovered archive were treated as project material, not as authorization to operate production systems.
 
 ## Feature verification snapshot
 
 | Area | Verification | Result and limit |
 | --- | --- | --- |
 | Home and navigation | Direct route and responsive browser checks | Pass: the home route and primary navigation render. |
-| Play and chess board | Local guest browser flow | Pass: bot selection, pace setup, legal move selection (e2–e4), engine reply (…c5), resign safety, and post-game decision rendered. Multiplayer matchmaking still needs an approved staging project. |
+| Play and chess board | Local guest flow plus Chrome responsive regressions | Pass: bot selection, pace setup, e2–e4, engine reply (…c5), resign safety, and post-game decision rendered. Board sizing, resize/fullscreen, and puzzle interaction pass across desktop/tablet/phone cases. Quick Match settings and friend/tournament lobby routing pass at seven widths. Real matchmaking, reconnect, and two-account play still need approved staging. |
 | AI opponents | Local guest browser at 614px viewport | Pass after fix: all 38 opponents are listed and the Play control now stays inside the roster width. Search/filter/sort and a selected bot's game setup rendered. AI game was playable. |
-| Puzzles | Direct route plus route regression coverage | Pass for route availability; puzzle solving and progress persistence need a deeper signed-in/staging run. |
+| Puzzles | Direct route plus Chrome board-sizing regression | Pass: puzzle board selection, a legal move, and feedback render across six widths. Puzzle completion, retry, and saved progress need a signed-in/staging run. |
 | Tutorial, Academy, Paths, Adventures, Rules, Openings, Plan | Direct route checks and training regressions | Pass for route availability; user progress, content completion, and account sync need staging verification. |
 | Books, Videos, Notation | Direct route checks; books regression | Pass for local route/content behavior covered by existing checks; media playback and external embeds need production-domain checks. |
 | Leaderboards | Direct route and API contract regressions | UI route passes; live ranking, rate limits, and authenticated identity remain unverified without production API checks. |
-| Friends and messaging | Friends route plus in-page Messages view | Pass for local navigation and empty conversation state; presence, requests, blocking/reporting, challenges, and message delivery need staging accounts. |
+| Friends and messaging | Friends route plus in-page Messages view and responsive lobby browser checks | Pass for local navigation, empty conversation state, and friend lobby layout at seven widths; presence, requests, blocking/reporting, challenges, and message delivery need staging accounts. |
 | Tournaments | Direct route and static regressions | Route loads; registration, pairing, timing, and reconnect behavior require a multiplayer staging rehearsal. |
 | Store and cosmetics | Direct route plus static safety/security coverage | Preview and UI routes load; purchase/authentication boundary checks against the real provider remain release-gated. No purchase was made. |
 | Login, profile, settings | Direct route checks | Guest UI loads; OAuth callbacks, account deletion, persistence, and account-switch invalidation require production/staging identity checks. |
-| Game Review | Empty-route and local post-game flow | Pass after fix: empty route explains the next step; no-move games get a clear replay prompt; finished games with moves open the review workspace. Deep engine analysis and synced server-authored friend reviews still need staging verification. |
+| Game Review | Empty/no-move local flow plus post-game Chrome fullscreen regression | Pass: empty/no-move prompts render, and a one-move post-game review exposes its board, evaluation context, replay controls, and fullscreen workspace at seven sizes. Multi-move analysis, PGN export, and synced friend reviews still need staging verification. |
+| Accessibility and touch | Focused Chrome regression | Pass for tested touch targets and dialog keyboard behavior at 1366×900, 1024×768, 768×1024, 390×844, 375×844, and 320×844. Full screen-reader coverage remains open. |
 | Admin | Static/API release regressions | Pass: public beta route and handlers are explicitly disabled. |
 
 “Route checks” establish that a page can be reached and renders; they do not establish every workflow, data path, or backend behavior on that page.
@@ -31,6 +32,7 @@ This review separates local product checks from production checks. Routes and lo
 - Constrained the generated AI bot roster, categories, grids, and cards to their available width. At 614px the cards had been 720px wide, placing the Play control outside the viewport. The Play action now fits and opens setup.
 - Added Game Review prompts for first-time users and games that ended before the first move. Finished games with moves still open the review workspace without the empty prompt.
 - Bumped the application and stylesheet asset versions plus service-worker cache to the v241 release-readiness candidate, and aligned the regression expectations.
+- Updated the Play layout and promotion browser regressions to use the shared system Chrome fallback, allowing them to run without installing a Playwright browser binary.
 
 ## Target plan
 
@@ -84,8 +86,14 @@ Prioritize these opportunities using user impact, frequency, and implementation 
 - `node scripts/route-interaction-regression.js` — passed.
 - `node scripts/game-review-regression.js` — passed.
 - `node scripts/board-interaction-regression.js` — passed.
-- `node scripts/public-beta-release-gate.cjs --committed-candidate` — committed base candidate passed technical checks; 13 external/owner evidence items remain unverified. This run checked commit `6a7916b`, before the two UX fixes in this review.
-- Browser checks used local guest mode only. The managed Playwright Chromium binary is unavailable in this environment, so desktop automation could not run; interactive verification used the in-app browser at a 614px viewport. Live auth and social/backend flows remain unverified.
+- Expanded offline worktree sweep — 24 local verification commands passed across route handling, multiplayer/social contracts, progression, puzzles, lessons, auth, API, build, and deploy assets. Multiplayer, social/privacy, and progression commands read untracked migration drafts, so these results do not apply to the committed candidate.
+- `node scripts/public-beta-release-gate.cjs --committed-candidate` — exact `main` candidate `80e11369c164c47c64a7c88d7ff90a7b2799d194` passed technical checks with 0 code blockers. Thirteen owner evidence fields remain unverified; active Vercel project wiring also needs owner confirmation. The isolated archive excluded all three untracked migration drafts.
+- `node scripts/board-sizing-regression.js` — passed in system Chrome: fullscreen geometry at ten sizes plus real board and puzzle interactions across six viewport sizes.
+- `node scripts/review-fullscreen-regression.js` — passed at 1920×1080, 1440×900, 1366×768, 1024×768, 768×1024, 624×844, and 390×844.
+- Focused accessibility browser regression — passed touch-target and dialog keyboard checks at six desktop/tablet/phone sizes, with `.env.e2e` suppressed and no backend credentials.
+- `npm run test:play-layout` — passed special-lobby isolation and active Play board layout at seven widths. One earlier attempt timed out on the tournament route; the exact route sequence passed at all seven widths and the full suite passed on rerun.
+- `npm run test:promotion` — passed all promotion choices, edge positioning, mouse/keyboard use, and the no-native-dialog requirement.
+- Browser regressions used local offline fixtures and installed system Chrome. Live auth, social delivery, multiplayer, purchase, migration, and production flows remain unverified.
 
 ## Release decision
 
