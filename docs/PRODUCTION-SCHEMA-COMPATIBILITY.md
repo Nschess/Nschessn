@@ -52,7 +52,7 @@ The current release candidate tracks the following migrations, including the Pha
 
 ### Migration ordering and history risk
 
-Version prefixes are not unique: there are six duplicate groups—`20260812` (five files), `20260819` (two), `20260821` (two), `20260908` (two), `20260914` (two), and `20260921` (two). Supabase migration history commonly identifies versions by timestamp; same-version files and filename sorting cannot be treated as a reliable dependency order. The 20260812 README/header dependencies also require DBA review rather than lexical application. The 20260921 ACL correction sorts before the main RPC definition by filename, so it is not safe to infer an execution order from sort alone.
+Version prefixes are not unique: there are six duplicate groups—`20260812` (five files), `20260819` (two), `20260821` (two), `20260908` (two), `20260914` (two), and `20260921` (two). Supabase migration history commonly identifies versions by timestamp; same-version files and filename sorting cannot be treated as a reliable dependency order. The 20260812 README/header dependencies also require DBA review rather than lexical application. The 20260921 pair demonstrates why: Windows culture-aware filename sorting puts the ACL correction first, while ordinal filename sorting puts the required `get_daily_puzzle()` definition first. Follow the explicit dependency sequence below; exact behavior for same-version files still requires rehearsal with the pinned CLI and a disposable database.
 
 #### Release blocker: duplicate versions cannot be independently represented in the normal CLI ledger
 
