@@ -120,17 +120,21 @@ function staticContract() {
     "The local chess runtime must remain cacheable after its first route request.");
 }
 
-function waitForServer() {
+function waitForServer(server, getServerOutput) {
   return new Promise((resolve, reject) => {
     const started = Date.now();
     const retry = () => {
       if (Date.now() - started > 15000) {
-        reject(new Error("Board sizing test server did not start."));
+        reject(new Error(`Board sizing test server did not start.${getServerOutput() ? `\n${getServerOutput()}` : ""}`));
         return;
       }
       setTimeout(check, 50);
     };
     const check = () => {
+      if (!server.pid || server.exitCode !== null) {
+        reject(new Error(`Board sizing test server exited before it became ready (code=${server.exitCode}, signal=${server.signalCode}).${getServerOutput() ? `\n${getServerOutput()}` : ""}`));
+        return;
+      }
       const request = http.get(`${baseUrl}/`, (response) => {
         response.resume();
         if (response.statusCode && response.statusCode < 500) resolve();
@@ -778,12 +782,17 @@ async function main() {
   const server = spawn(process.execPath, [path.join(root, "scripts", "e2e-server.cjs")], {
     cwd: root,
     env: { ...process.env, E2E_PORT: String(port) },
-    stdio: ["ignore", "ignore", "pipe"]
+    stdio: ["ignore", "pipe", "pipe"]
   });
+  let serverOutput = "";
+  server.stdout.setEncoding("utf8");
+  server.stderr.setEncoding("utf8");
+  server.stdout.on("data", (chunk) => { serverOutput += chunk; });
+  server.stderr.on("data", (chunk) => { serverOutput += chunk; });
   let browser = null;
   try {
     browser = await launchChromium(chromium, { headless: true });
-    await waitForServer();
+    await waitForServer(server, () => serverOutput.trim());
     const fullscreenMeasurements = await runFullscreenResponsiveContract(browser);
     await runRuntimeContract(browser);
     await runResponsiveBoardContract(browser);
