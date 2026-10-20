@@ -1,6 +1,6 @@
 # Public Beta release owner runbook
 
-Status: preparation only. The reviewed v241 product and CI candidate is committed on local `main` and has not been pushed or deployed; see [RELEASE-READINESS-PLAN.md](RELEASE-READINESS-PLAN.md) for exact commit verification. The frozen commit `e51be2e31a815eb4ef52183bfb5a8934e18b16cb` is the source baseline used by the preparation-overlay mode, not the proposed current candidate. This document does not assert that a Vercel project, production schema, secrets, backups, or approvals have been verified. No production access or deployment was performed while preparing it.
+Status: preparation only. The reviewed v241 product and CI candidate is committed on local `main` and has not been pushed or deployed; see [RELEASE-READINESS-PLAN.md](RELEASE-READINESS-PLAN.md) for exact commit verification and the limited public GET probe. The frozen commit `e51be2e31a815eb4ef52183bfb5a8934e18b16cb` is the source baseline used by the preparation-overlay mode, not the proposed current candidate. This document does not assert that a Vercel project, production schema, secrets, backups, or approvals have been verified. No production credentials, account, owner dashboard, database operation, or deployment were used while preparing it.
 
 ## Hosting boundary and proposed configuration
 
