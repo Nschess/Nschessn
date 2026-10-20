@@ -25,6 +25,8 @@ const evidenceFields = [
   ["githubPagesSettingsVerified", "Owner verified repository Pages settings do not publish this application, or are isolated from the production origin."],
   ["ciNode24AndProtectionVerified", "Node 24 CI checks, required branch protections, and deployment-environment approvals were verified."],
   ["adminApiScopeResolved", "The unimplemented /api/admin/* routes are either intentionally disabled/unreachable or separately implemented and reviewed."],
+  ["releaseScopeVersionApproved", "The product owner approved the exact release version and feature scope; the recovered ZIP is v240, the local candidate is v241, and the complete v254 source is not present in that ZIP."],
+  ["thirdPartyLicensingVerified", "A human reviewer cleared shipped and referenced third-party assets for this release, including Stockfish corresponding-source obligations, asset provenance, uploader rights, and applicable terms."],
   ["releaseOwnerApprovalRecorded", "The release owner approved the deployment and rollback window."]
 ];
 
