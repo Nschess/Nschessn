@@ -98,6 +98,7 @@ node scripts/auth-logout-regression.js
 node scripts/build-pages.js
 node scripts/check-deploy-assets.js dist
 npx playwright install --with-deps chromium
+npm run test:accessibility
 node scripts/public-admin-beta-browser-regression.cjs
 npm run test:multiplayer
 node scripts/review-fullscreen-regression.js

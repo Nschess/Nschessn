@@ -286,6 +286,16 @@ try {
     const ciLogoutRegression = /node scripts\/auth-logout-regression\.js/.test(verifyWorkflow);
     const ciFullscreenRegression = /node scripts\/review-fullscreen-regression\.js/.test(verifyWorkflow)
       && /playwright install --with-deps chromium/.test(verifyWorkflow);
+    const accessibilityRegressionPath = path.join(sourceRoot, "scripts", "accessibility-regression.js");
+    const accessibilityRegressionSource = fs.existsSync(accessibilityRegressionPath)
+      ? fs.readFileSync(accessibilityRegressionPath, "utf8")
+      : "";
+    const accessibilityPackageScript = packageJson.scripts?.["test:accessibility"] === "node scripts/accessibility-regression.js";
+    const accessibilityRegressionChecksNames = /Accessibility\.getFullAXTree/.test(accessibilityRegressionSource)
+      && /interactive controls must have screen-reader names/.test(accessibilityRegressionSource);
+    const ciAccessibilityRegression = accessibilityPackageScript && accessibilityRegressionChecksNames
+      && /npm run test:accessibility/.test(verifyWorkflow)
+      && /playwright install --with-deps chromium/.test(verifyWorkflow);
     const recoveryPackageScript = packageJson.scripts?.["test:supabase-logical-recovery"] === "node scripts/supabase-logical-recovery-regression.cjs";
     const ciRecoveryRegression = recoveryPackageScript && /npm run test:supabase-logical-recovery/.test(verifyWorkflow);
     const learningSecurityFiles = [
@@ -307,8 +317,8 @@ try {
       && !/npm run test:matchmaking-live/.test(verifyWorkflow);
     const offlineCiContracts = ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression
       && ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression
-      && ciFullscreenRegression && ciRecoveryRegression && ciLearningSecurity && ciSiteBuildAssets;
-    record(ciNode24 && offlineCiContracts && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; safety/social/progression/multiplayer=" + (ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression) + "; Admin/API/logout/fullscreen=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; recovery safety=" + ciRecoveryRegression + "; Daily Puzzle/lesson security=" + ciLearningSecurity + "; site/build/assets=" + ciSiteBuildAssets + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
+      && ciFullscreenRegression && ciAccessibilityRegression && ciRecoveryRegression && ciLearningSecurity && ciSiteBuildAssets;
+    record(ciNode24 && offlineCiContracts && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; safety/social/progression/multiplayer=" + (ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression) + "; Admin/API/logout/fullscreen=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; screen-reader names/responsive accessibility=" + ciAccessibilityRegression + "; recovery safety=" + ciRecoveryRegression + "; Daily Puzzle/lesson security=" + ciLearningSecurity + "; site/build/assets=" + ciSiteBuildAssets + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
 
     const helper = fs.readFileSync(path.join(apiRoot, "_supabase.js"), "utf8");
     const authConfig = fs.readFileSync(path.join(apiRoot, "auth-config.js"), "utf8");

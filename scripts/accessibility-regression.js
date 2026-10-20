@@ -4,14 +4,16 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { chromium } = require("playwright");
 const { launchChromium } = require("./playwright-runtime.cjs");
-const { parseEnvFile } = require("./e2e-config.cjs");
 const { installOfflineSupabaseFixture, installOptionalCdnFixtures } = require("./e2e-runtime-fixtures.cjs");
 
 const root = path.resolve(__dirname, "..");
 const port = 4179;
 const baseUrl = `http://127.0.0.1:${port}`;
-const e2eEnv = parseEnvFile(path.join(root, ".env.e2e"));
 const focusedOnly = process.argv.includes("--focused");
+const accessibleControlRoles = new Set([
+  "button", "link", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch",
+  "tab", "menuitem", "option", "slider", "spinbutton"
+]);
 
 function waitForServer() {
   return new Promise((resolve, reject) => {
@@ -101,6 +103,60 @@ async function assertNoHorizontalOverflow(page, route) {
   }));
   assert(geometry.scrollWidth <= geometry.viewport + 2,
     `${route}: horizontal overflow detected: ${JSON.stringify(geometry)}.`);
+}
+
+async function checkInteractiveAccessibleNames(accessibility, route) {
+  const { nodes } = await accessibility.send("Accessibility.getFullAXTree");
+  const controls = nodes.filter((node) => !node.ignored && accessibleControlRoles.has(node.role?.value));
+  const unnamed = controls.filter((node) => !String(node.name?.value || "").trim())
+    .map((node) => ({ role: node.role?.value, backendDOMNodeId: node.backendDOMNodeId }));
+  assert(controls.length > 0, `${route}: accessibility tree exposed no interactive controls.`);
+  assert.equal(unnamed.length, 0,
+    `${route}: interactive controls must have screen-reader names: ${JSON.stringify(unnamed)}.`);
+  return controls.length;
+}
+
+async function auditRouteAccessibleNames(browser) {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, serviceWorkers: "block" });
+  await installOfflineSupabaseFixture(context);
+  await installOptionalCdnFixtures(context);
+  const page = await context.newPage();
+  let accessibility = null;
+  const routes = [
+    { hash: "top", name: "home", selector: "#top", activePanel: "" },
+    ...["play", "bots", "puzzles", "tutorial", "academy", "paths", "adventures", "rules", "openings", "videos", "books", "notation", "leaderboards", "friends", "store", "login", "settings", "plan"]
+      .map((route) => ({ hash: route, name: route, selector: `#${route}`, activePanel: route })),
+    { hash: "game-review", name: "game review", selector: "#gameReview", activePanel: "gameReview" }
+  ];
+  const results = [];
+  try {
+    accessibility = await context.newCDPSession(page);
+    await accessibility.send("Accessibility.enable");
+    for (const route of routes) {
+      await page.goto(`${baseUrl}/#${route.hash}`, { waitUntil: "domcontentloaded" });
+      await page.waitForFunction((selector) => {
+        const element = document.querySelector(selector);
+        if (!element || element.hidden) return false;
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && getComputedStyle(element).display !== "none";
+      }, route.selector, { timeout: 12000 });
+      await page.waitForTimeout(180);
+      const activePanel = await page.evaluate(() => document.querySelector("main > .is-active-panel")?.id || "");
+      assert.equal(activePanel, route.activePanel, `${route.name}: route did not activate the expected panel.`);
+      const controls = await checkInteractiveAccessibleNames(accessibility, route.name);
+      results.push({ route: route.name, controls });
+    }
+    await page.locator("#siteSearchOpen").click();
+    await page.waitForFunction(() => {
+      const dialog = document.getElementById("siteSearchDialog");
+      return Boolean(dialog && !dialog.hidden && getComputedStyle(dialog).display !== "none");
+    }, null, { timeout: 3000 });
+    results.push({ route: "search dialog", controls: await checkInteractiveAccessibleNames(accessibility, "search dialog") });
+    return results;
+  } finally {
+    if (accessibility) await accessibility.detach();
+    await context.close();
+  }
 }
 
 async function checkRoute(page, route, selectors) {
@@ -229,8 +285,8 @@ async function main() {
     env: {
       ...process.env,
       E2E_PORT: String(port),
-      E2E_SUPABASE_URL: process.env.E2E_SUPABASE_URL || e2eEnv.E2E_SUPABASE_URL || "",
-      E2E_SUPABASE_ANON_KEY: process.env.E2E_SUPABASE_ANON_KEY || e2eEnv.E2E_SUPABASE_ANON_KEY || ""
+      E2E_SUPABASE_URL: "",
+      E2E_SUPABASE_ANON_KEY: ""
     },
     stdio: ["ignore", "ignore", "pipe"]
   });
@@ -238,6 +294,8 @@ async function main() {
   try {
     browser = await launchChromium(chromium, { headless: true });
     await waitForServer();
+    const accessibleNameResults = await auditRouteAccessibleNames(browser);
+    process.stdout.write(`PASS accessible names across primary routes ${JSON.stringify(accessibleNameResults)}\n`);
     const results = [];
     for (const viewport of [
       { width: 1366, height: 900 },
