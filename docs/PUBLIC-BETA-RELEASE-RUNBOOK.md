@@ -1,6 +1,6 @@
 # Public Beta release owner runbook
 
-Status: preparation only. The frozen code candidate is `e51be2e31a815eb4ef52183bfb5a8934e18b16cb`. This document does not assert that a Vercel project, production schema, secrets, backups, or approvals have been verified. No production access or deployment was performed while preparing it.
+Status: preparation only. The reviewed v241 product and CI candidate is committed on local `main` and has not been pushed or deployed; see [RELEASE-READINESS-PLAN.md](RELEASE-READINESS-PLAN.md) for exact commit verification. The frozen commit `e51be2e31a815eb4ef52183bfb5a8934e18b16cb` is the source baseline used by the preparation-overlay mode, not the proposed current candidate. This document does not assert that a Vercel project, production schema, secrets, backups, or approvals have been verified. No production access or deployment was performed while preparing it.
 
 ## Hosting boundary and proposed configuration
 
@@ -77,11 +77,15 @@ node scripts/public-beta-release-gate.cjs --evidence C:\secure-local-path\nsches
 
 The JSON must be an object containing only boolean properties. Accepted property names are: `hostingProjectAndDomainVerified`, `productionApiSmokeVerified`, `productionSupabaseAuthVerified`, `productionEnvironmentVerified`, `productionSchemaReadOnlyMatch`, `schemaCleanReplayAndUpgradeRehearsed`, `migrationSequenceApproved`, `backupAndRestoreDrillVerified`, `githubPagesSettingsVerified`, `ciNode24AndProtectionVerified`, `adminApiScopeResolved`, and `releaseOwnerApprovalRecorded`. `true` means an owner has completed and recorded that check; it is not cryptographically verified by the gate. Do not include secrets, user identifiers, database URLs, full SQL output, or generated evidence artifacts. Missing/false evidence blocks readiness.
 
-The exact RC should also pass these CI-equivalent commands under Node 24:
+The offline/read-only jobs in `.github/workflows/verify.yml` should pass on the exact candidate under Node 24. This list mirrors both the static and browser regression jobs; it deliberately excludes the live staging Stability Gate described below:
 
 ```powershell
 npm ci
 npm run test:e2e-safety
+npm run test:social-search-privacy
+npm run test:player-progression
+npm run test:supabase-logical-recovery
+npm run test:learning-security
 node scripts/verify-site.js
 node --check api/_supabase.js
 node --check api/auth-config.js
@@ -90,17 +94,22 @@ node --check api/leaderboard.js
 node --check api/account-delete.js
 node scripts/public-admin-beta-regression.cjs
 node scripts/api-release-regression.cjs
+node scripts/auth-logout-regression.js
 node scripts/build-pages.js
 node scripts/check-deploy-assets.js dist
+npx playwright install --with-deps chromium
+node scripts/public-admin-beta-browser-regression.cjs
+npm run test:multiplayer
+node scripts/review-fullscreen-regression.js
 ```
 
-Do not invoke `test:environment`, `test:matchmaking-live`, or other live fixtures casually: the established preflight provisions/resets disposable accounts and social/game rows. Run guarded non-production suites only with explicit release-owner authorization, verified project identity, disposable-account confirmation, and cleanup. No production E2E or privileged credential is part of the release gate.
+The separate CI `stability-gate` job runs `npm run test:environment` and then `node scripts/e2e-runner.cjs matchmaking --required --environment-preflighted`. Its preflight provisions/resets disposable accounts and social/game rows. Do not run that job or `test:matchmaking-live` locally without release-owner authorization, verified staging project identity, disposable-account confirmation, and cleanup. No production E2E or privileged credential is part of the local release gate.
 
 ## Production schema compatibility and migration reconciliation
 
 The exact committed migration inventory and dependency notes are in [PRODUCTION-SCHEMA-COMPATIBILITY.md](PRODUCTION-SCHEMA-COMPATIBILITY.md). Production has not been inspected. Before SQL rollout, an authorized database owner must capture a read-only schema/ACL/policy inventory and compare it to that manifest, then rehearse both a clean install and the actual production upgrade path on a sanitized non-production clone.
 
-Important: this repository has duplicate eight-digit migration version prefixes (20260812, 20260819, 20260821, 20260908, 20260921). Some same-prefix files have semantic dependencies that cannot safely be inferred from filename order. Do **not** run `supabase db push`, `supabase migration up`, `supabase migration repair`, or bulk-apply all pending migrations. Do not repair production history during this release. A DBA must approve a one-by-one explicit order and reconcile which already-applied definitions/objects exist before any execution. Never apply unrelated/untracked P0 migrations as part of this candidate.
+Important: this repository has six duplicate eight-digit migration version prefixes (`20260812`, `20260819`, `20260821`, `20260908`, `20260914`, `20260921`). Some same-prefix files have semantic dependencies that cannot safely be inferred from filename order. Do **not** run `supabase db push`, `supabase migration up`, `supabase migration repair`, or bulk-apply all pending migrations. Do not repair production history during this release. A DBA must approve a one-by-one explicit order and reconcile which already-applied definitions/objects exist before any execution. Never apply unrelated/untracked P0 migrations as part of this candidate.
 
 Suggested owner workflow (commands are examples for an isolated, reviewed clone only; they are not authorization to access production):
 

@@ -272,6 +272,14 @@ try {
 
     const verifyWorkflow = fs.readFileSync(path.join(sourceRoot, ".github", "workflows", "verify.yml"), "utf8");
     const ciNode24 = /node-version:\s*24\b/.test(verifyWorkflow);
+    const safetyPackageScript = packageJson.scripts?.["test:e2e-safety"] === "node scripts/e2e-safety-regression.cjs";
+    const ciSafetyRegression = safetyPackageScript && /npm run test:e2e-safety/.test(verifyWorkflow);
+    const socialPackageScripts = packageJson.scripts?.["test:social-search-privacy"] === "node scripts/social-search-privacy-regression.js"
+      && packageJson.scripts?.["test:player-progression"] === "node scripts/player-progression-regression.js";
+    const ciSocialProgression = socialPackageScripts
+      && /npm run test:social-search-privacy\s*&&\s*npm run test:player-progression/.test(verifyWorkflow);
+    const multiplayerPackageScript = packageJson.scripts?.["test:multiplayer"] === "node scripts/multiplayer-regression.js && node scripts/matchmaking-regression.js";
+    const ciMultiplayerRegression = multiplayerPackageScript && /npm run test:multiplayer/.test(verifyWorkflow);
     const ciAdminRegression = /node scripts\/public-admin-beta-regression\.cjs/.test(verifyWorkflow);
     const ciAdminBrowserRegression = /node scripts\/public-admin-beta-browser-regression\.cjs/.test(verifyWorkflow);
     const ciApiRegression = /node scripts\/api-release-regression\.cjs/.test(verifyWorkflow);
@@ -292,9 +300,15 @@ try {
     const learningSecurityPackageScript = typeof packageJson.scripts?.["test:learning-security"] === "string"
       && learningSecurityFiles.every((file) => packageJson.scripts["test:learning-security"].includes(file));
     const ciLearningSecurity = learningSecurityPackageScript && /npm run test:learning-security/.test(verifyWorkflow);
+    const ciSiteBuildAssets = /node scripts\/verify-site\.js/.test(verifyWorkflow)
+      && /node scripts\/build-pages\.js/.test(verifyWorkflow)
+      && /node scripts\/check-deploy-assets\.js dist/.test(verifyWorkflow);
     const avoidsDuplicateFixturePreflight = /node scripts\/e2e-runner\.cjs matchmaking --required --environment-preflighted/.test(verifyWorkflow)
       && !/npm run test:matchmaking-live/.test(verifyWorkflow);
-    record(ciNode24 && ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression && ciRecoveryRegression && ciLearningSecurity && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; Admin/API/logout/fullscreen regressions=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; recovery safety regression=" + ciRecoveryRegression + "; Daily Puzzle/lesson security regressions=" + ciLearningSecurity + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
+    const offlineCiContracts = ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression
+      && ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression
+      && ciFullscreenRegression && ciRecoveryRegression && ciLearningSecurity && ciSiteBuildAssets;
+    record(ciNode24 && offlineCiContracts && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; safety/social/progression/multiplayer=" + (ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression) + "; Admin/API/logout/fullscreen=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; recovery safety=" + ciRecoveryRegression + "; Daily Puzzle/lesson security=" + ciLearningSecurity + "; site/build/assets=" + ciSiteBuildAssets + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
 
     const helper = fs.readFileSync(path.join(apiRoot, "_supabase.js"), "utf8");
     const authConfig = fs.readFileSync(path.join(apiRoot, "auth-config.js"), "utf8");
