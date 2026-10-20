@@ -7,12 +7,14 @@
 - [ ] Run `node scripts/build-pages.js`.
 - [ ] Run `node scripts/check-deploy-assets.js dist`.
 - [ ] Run `node scripts/multiplayer-regression.js`.
+- [ ] Run `npm run test:social-search-privacy` and `npm run test:player-progression`.
 - [ ] Run `git diff --check`.
 - [ ] Confirm `review-v200-global-board-recovery` is present in `index.html`, `assets/app.js`, and `service-worker.js`.
 - [ ] Publish `dist/` (or the repository root for GitHub Pages) with `offline.html`, `site.webmanifest`, icons, piece assets, and `data/puzzles.json`.
 
 ## Supabase migrations
 
+- [ ] Review `docs/PRODUCTION-SCHEMA-COMPATIBILITY.md` and obtain the DBA's written one-file-at-a-time order for the exact target schema/history. The repository has duplicate migration version prefixes; do not bulk-run `supabase db push`, `migration up`, or `migration repair`.
 - [ ] Back up the staging database.
 - [ ] Apply the legacy foundation scripts required by the project (`auth.sql`, `leaderboard.sql`, and `friends.sql`) in a clean database.
 - [ ] Apply `supabase/migrations/20260819_release_candidate_security_hardening.sql` after `friends.sql` and before enabling multiplayer; this replaces the foundation move-position RPC with server-authoritative legal-FEN validation.
@@ -20,6 +22,8 @@
 - [ ] Apply `supabase/migrations/20260908_matchmaking_pairing_security.sql` after the Quick Match migrations; this keeps the authenticated queue caller aligned with the protected challenge creator identity during server pairing.
 - [ ] Apply `supabase/migrations/20260912_multiplayer_fen_en_passant_contract.sql` after the security hardening migration; this keeps server-authoritative move validation compatible with the bundled chess.js FEN serialization.
 - [ ] Apply `supabase/migrations/20260914_phase5_p0_multiplayer_integrity.sql` after the 20260912 FEN migration; this preserves opponent castling rights, rejects non-pawn promotion, enforces server-owned early aborts, and atomically settles mandatory terminal positions with their validated termination reason.
+- [ ] Apply `supabase/migrations/20260914_phase5_p0_social_search_privacy.sql` after the social privacy/presence foundation; verify owner-only raw profile access, allowlisted search/profile RPCs, and all three online visibility settings with two staging accounts.
+- [ ] Apply `supabase/migrations/20261004_progression_snapshot_anon_execute_correction.sql` after canonical progression and lesson verifier definitions; verify anon has no effective EXECUTE privilege and authenticated access remains intact.
 - [ ] Apply `moderation.sql`, `tournaments.sql` when enabled, then the ordered migrations documented in `README.md`.
 - [ ] Apply the privacy-schema repair before the Activity Feed migration when upgrading a database with the older privacy composite shape.
 - [ ] Apply Quick Match queue migrations in order when Quick Match is enabled.

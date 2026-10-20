@@ -31,13 +31,16 @@ alter table public.profiles add column if not exists updated_at timestamptz not 
 
 alter table public.profiles enable row level security;
 grant usage on schema public to anon, authenticated;
-grant select on public.profiles to anon, authenticated;
+revoke select on public.profiles from anon, authenticated;
+grant select on public.profiles to authenticated;
 revoke update on public.profiles from authenticated;
 grant update (avatar, country_flag, title, friends, last_login_at, updated_at) on public.profiles to authenticated;
 
 drop policy if exists "public profile lookup" on public.profiles;
+drop policy if exists "profile owner read" on public.profiles;
 drop policy if exists "profile owner update" on public.profiles;
-create policy "public profile lookup" on public.profiles for select using (true);
+create policy "profile owner read" on public.profiles
+  for select to authenticated using (auth.uid() = id);
 create policy "profile owner update" on public.profiles for update using (auth.uid() = id) with check (auth.uid() = id);
 
 create or replace function public.create_profile_for_new_user()

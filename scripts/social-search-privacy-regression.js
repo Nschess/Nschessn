@@ -8,6 +8,7 @@ const normalize = (text) => text.replace(/\r\n/g, "\n");
 
 const authSql = normalize(read("supabase/auth.sql"));
 const migration = normalize(read("supabase/migrations/20260914_phase5_p0_social_search_privacy.sql"));
+const messagingPrivacy = normalize(read("supabase/migrations/20260812_messaging_privacy.sql"));
 const app = normalize(read("assets/app.js"));
 
 function section(text, start, end) {
@@ -39,6 +40,10 @@ assert.match(search, /case when lower\(profile\.username\) = lower\(query_text\)
 assert.match(search, /profile\.rating between min_rating and max_rating/i, "search preserves rating filters");
 assert.match(search, /profile_visibility, 'friends'\) <> 'private'/i, "search excludes private profiles");
 assert.match(search, /not public\.is_social_blocked\(current_user_id, profile\.id\)/i, "search excludes blocked relationships");
+assert.match(messagingPrivacy, /return coalesce\(setting, 'show'\) = 'show' or \(coalesce\(setting, 'show'\) = 'friends' and friends\);/i,
+  "the canonical presence rule only exposes friends-only presence to accepted friends");
+assert.match(search, /when not public\.social_online_status_allowed\(current_user_id, profile\.id\) then false[\s\S]{0,180}presence\.connected/i,
+  "search uses the canonical presence rule for the online boolean, including the friends-only setting");
 assert.doesNotMatch(search, /request\.status/i, "search has no invalid request alias reference");
 assert.doesNotMatch(search, /\bprofile\.id\s*(?:as\s+\w+)?\s*,/i, "search does not return auth UUIDs");
 

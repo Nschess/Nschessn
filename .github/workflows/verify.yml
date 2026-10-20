@@ -18,6 +18,8 @@ jobs:
           node-version: 24
       - name: Offline E2E safety (no project or credentials)
         run: npm run test:e2e-safety
+      - name: Social privacy and progression contracts
+        run: npm run test:social-search-privacy && npm run test:player-progression
       - run: node scripts/verify-site.js
       - run: node --check api/_supabase.js && node --check api/auth-config.js && node --check api/health.js && node --check api/leaderboard.js && node --check api/account-delete.js
       - name: Public beta Admin route boundary
@@ -42,6 +44,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Public-beta Admin route browser regression
         run: node scripts/public-admin-beta-browser-regression.cjs
+      - name: Multiplayer and matchmaking regressions
+        run: npm run test:multiplayer
       - name: Review fullscreen stability
         run: node scripts/review-fullscreen-regression.js
 

@@ -311,8 +311,8 @@ try {
       if (version) versionGroups.set(version, [...(versionGroups.get(version) || []), name]);
     }
     const duplicates = [...versionGroups.entries()].filter(([, files]) => files.length > 1).map(([version, files]) => `${version} (${files.length})`);
-    const reachesLatest = migrations.some((name) => name.startsWith("20261002_"));
-    record(reachesLatest ? "PASS" : "BLOCKED", "Committed migration inventory", `migration files through 20261002=${reachesLatest}; duplicate prefixes=${duplicates.join(", ") || "none"}; automated CLI apply/history repair is prohibited`);
+    const reachesLatest = migrations.some((name) => name.startsWith("20261004_"));
+    record(reachesLatest ? "PASS" : "BLOCKED", "Committed migration inventory", `migration files through 20261004=${reachesLatest}; duplicate prefixes=${duplicates.join(", ") || "none"}; automated CLI apply/history repair is prohibited`);
     const worktree = run("git", ["status", "--porcelain", "--untracked-files=all"], repo);
     // Prefer the manifest inside the exact source archive. Prepared-candidate
     // mode may fall back to the locally reviewed manifest because it is not

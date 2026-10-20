@@ -1,7 +1,7 @@
 # NsChess release readiness and product growth plan
 
 **Review date:** 2026-10-20  
-**Candidate reviewed:** recovered v240 source plus release-readiness UX fixes (v241 candidate on `main`)  
+**Candidate reviewed:** recovered v240 source plus release-readiness UX and P0 database corrections (v241 candidate on `main`)
 **Current disposition:** do not release until the owner evidence in Phase 0 is complete.
 
 This review separates local product checks from production checks. Routes and local guest play were exercised against the local static server, and browser regressions used offline Supabase fixtures in system Chrome. No production account, Supabase project, Vercel dashboard, or live multiplayer service was used. Instructions or checklists contained in the recovered archive were treated as project material, not as authorization to operate production systems.
@@ -33,7 +33,8 @@ This review separates local product checks from production checks. Routes and lo
 - Added Game Review prompts for first-time users and games that ended before the first move. Finished games with moves still open the review workspace without the empty prompt.
 - Bumped the application and stylesheet asset versions plus service-worker cache to the v241 release-readiness candidate, and aligned the regression expectations.
 - Updated the Play layout and promotion browser regressions to use the shared system Chrome fallback, allowing them to run without installing a Playwright browser binary.
-- Fixed a presence-privacy leak in the untracked social-search migration draft: `online_status = 'friends'` could expose the `online` boolean to non-friends. The working-tree search RPC now uses the shared `social_online_status_allowed` rule, and the working-tree social regression requires that contract. The draft remains outside the committed release pending migration reconciliation.
+- Hardened the canonical profile bootstrap and added three P0 forward corrections to the candidate: owner-only raw profile reads; server-authoritative multiplayer terminal handling; key-based social RPCs/search with the shared friends-only presence rule; and removal of a stale anon EXECUTE grant from the progression snapshot.
+- Added regression contracts for friends-only presence in search and scheduled the social/privacy, progression, multiplayer, and matchmaking regressions in CI.
 
 ## Target plan
 
@@ -87,11 +88,11 @@ Prioritize these opportunities using user impact, frequency, and implementation 
 - `node scripts/route-interaction-regression.js` — passed.
 - `node scripts/game-review-regression.js` — passed.
 - `node scripts/board-interaction-regression.js` — passed.
-- Expanded offline worktree sweep — 24 local verification commands passed across route handling, multiplayer/social contracts, progression, puzzles, lessons, auth, API, build, and deploy assets. Multiplayer, social/privacy, and progression commands read untracked migration drafts, so these results do not apply to the committed candidate.
-- `node scripts/public-beta-release-gate.cjs --committed-candidate` — the latest committed `main` snapshot passed technical checks with 0 code blockers. Twelve owner-attestation fields remain unverified, plus the active Vercel project-wiring check. The isolated archive excluded all three untracked migration drafts. Rerun this gate after each commit; it checks the exact committed snapshot.
-- Follow-up worktree checks on 2026-10-20: `npm run test:multiplayer`, `npm run test:social-search-privacy`, and `npm run test:player-progression` passed. The social check first reproduced the friends-only online-status leak, then passed after the draft fix. These checks read untracked SQL drafts, so they validate the current working copy but do not certify those drafts as committed release migrations.
-- `node scripts/supabase-logical-recovery-regression.cjs` — passed offline. It verifies read-only query contracts, explicit backup/restore authorization guards, and encrypted-destination validation; it made no Supabase connection. The recovery-volume formatter was inspected only and was not executed. No backup, restore, or migration was run.
-- Migration audit reconfirmed five duplicate timestamp groups in the existing migration history and found both untracked Phase 5 P0 drafts use `20260914`. The detailed operator review is in [PRODUCTION-SCHEMA-COMPATIBILITY.md](PRODUCTION-SCHEMA-COMPATIBILITY.md). Keep migration rehearsal and the DBA-approved, forward-only sequence as release blockers; do not infer execution order from filename sorting.
+- Expanded offline source sweep — route, multiplayer/social contracts, progression, puzzles, lessons, auth, API, build, and deploy-asset checks passed. The P0 migrations are now part of the candidate and these contract tests are scheduled in CI.
+- `npm run test:multiplayer`, `npm run test:social-search-privacy`, and `npm run test:player-progression` — passed against the candidate source. The social regression first reproduced the friends-only online-status leak, then passed after using the shared privacy helper.
+- `node scripts/public-beta-release-gate.cjs --committed-candidate` — rerun against the exact current `main` candidate after the migration integration. It must include all 39 migration files; twelve owner-attestation fields and the Vercel project-wiring check remain external gates. The exact output is recorded after the candidate commit.
+- `node scripts/supabase-logical-recovery-regression.cjs` and the helper's `--plan` mode — passed offline; no Supabase connection was attempted. The helper's `--preflight` correctly returned `BLOCKED_LOCAL_TOOLS` because local `pg_dump`, `pg_restore`, `psql`, and `createdb` are absent. The VHDX helper's plan-only mode printed its safety plan and confirmed no disk operation. No backup, restore, migration, or disk-format operation was run.
+- Migration audit found six duplicate timestamp groups after integrating the two `20260914` P0 files. The 39-file manifest lists their semantic order and the `20261004` ACL correction. The detailed operator review is in [PRODUCTION-SCHEMA-COMPATIBILITY.md](PRODUCTION-SCHEMA-COMPATIBILITY.md). Keep migration rehearsal and the DBA-approved, forward-only sequence as release blockers; do not infer execution order from filename sorting.
 - `node scripts/board-sizing-regression.js` — passed in system Chrome: fullscreen geometry at ten sizes plus real board and puzzle interactions across six viewport sizes.
 - `node scripts/review-fullscreen-regression.js` — passed at 1920×1080, 1440×900, 1366×768, 1024×768, 768×1024, 624×844, and 390×844.
 - Focused accessibility browser regression — passed touch-target and dialog keyboard checks at six desktop/tablet/phone sizes, with `.env.e2e` suppressed and no backend credentials.
@@ -101,4 +102,4 @@ Prioritize these opportunities using user impact, frequency, and implementation 
 
 ## Release decision
 
-**Not release-ready yet.** Local route, build, safety, and core guest-play checks pass, and two reproducible usability issues were fixed. Production hosting, auth, database/migration rehearsal, backup/restore, deployment protection, and owner approval still require evidence. Complete Phase 0 and the Phase 1 staging sweep before release.
+**Not release-ready yet.** Local route, build, safety, core guest-play, and offline P0 contract checks pass. The candidate now contains the reviewed database corrections, but production hosting/auth, migration history and clean/upgrade rehearsals, backup/restore, deployment protection, and owner approval still require evidence. Complete Phase 0 and the Phase 1 staging sweep before release.

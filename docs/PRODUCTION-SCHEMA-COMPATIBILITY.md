@@ -1,12 +1,12 @@
-# Production schema compatibility manifest (release candidate e51be2e)
+# Production schema compatibility manifest (current local release candidate)
 
-This is a static contract inventory derived from the committed base SQL and migration files through `20261002`. It is not evidence that production has these objects or that migrations were applied in this order. No production database was accessed. Obtain and compare a read-only production catalog export before approval.
+This is a static contract inventory derived from the committed base SQL and migration files through `20261004`. It is not evidence that production has these objects or that migrations were applied in this order. No production database was accessed. Obtain and compare a read-only production catalog export before approval.
 
 ## Bootstrap SQL and ordered migration inventory
 
 Bootstrap SQL is outside `supabase/migrations` and therefore is not represented by the timestamp history. The application historically documents `supabase/auth.sql` followed by `supabase/leaderboard.sql`; `supabase/friends.sql` follows auth; `supabase/moderation.sql` follows friends; `supabase/tournaments.sql` is required only when enabling tournaments. Confirm the exact production installation state before assuming any base object exists.
 
-The frozen RC tracks the following migrations. The untracked `20260914_phase5_p0_*.sql` files in the primary worktree are not part of the RC and are deliberately excluded.
+The current release candidate tracks the following migrations, including the Phase 5 P0 multiplayer and social/privacy updates and the progression ACL correction.
 
 | File(s) | Required purpose / dependencies to verify |
 | --- | --- |
@@ -31,6 +31,8 @@ The frozen RC tracks the following migrations. The untracked `20260914_phase5_p0
 | `20260908_matchmaking_pairing_security.sql` | Authenticated queue caller ownership aligned to server-created challenge identity; requires 20260730 and 20260814. |
 | `20260908_matchmaking_rating_hardening.sql` | Rated-only Elo settlement; requires authoritative matchmaking/result settlement. |
 | `20260912_multiplayer_fen_en_passant_contract.sql` | Chess FEN/en-passant contract used by server move verifier; requires chess helpers from security hardening. |
+| `20260914_phase5_p0_multiplayer_integrity.sql` | Corrects castling rights, promotion validation, pre-move-two abort, and mandatory terminal settlement; requires the 20260912 FEN contract. |
+| `20260914_phase5_p0_social_search_privacy.sql` | Owner-only raw profile reads, allowlisted key-based social RPCs, and privacy-safe search; requires social privacy/presence functions and profile/friend schema. |
 | `20260919_canonical_player_progression.sql` | User-scoped progression snapshot/event ledger, authenticated snapshot/settlement RPC, competitive XP observer/trigger. |
 | `20260920_competitive_xp_ledger_chunking.sql` | Forward correction to keep competitive observer ledger rows bounded and exact/idempotent. |
 | `20260921_daily_puzzle_trust_boundary.sql` | Private Daily catalog/assignment and lesson reward identity catalog, RLS/revokes, authenticated assignment RPC; requires canonical progression. |
@@ -46,10 +48,11 @@ The frozen RC tracks the following migrations. The untracked `20260914_phase5_p0
 | `20260930_lesson_task_capability_enable_guard.sql` | Trigger enforces compatibility of enabled lesson task and verification capability. |
 | `20261001_interactive_lesson_wave_expansion.sql` | Additional task/capability wave; must match client supported catalog and verifier contracts. |
 | `20261002_interactive_lesson_choice_verifier.sql` | Choice-task verifier/RPC and final capability/catalog rules; requires prior task foundation, waves and capability guard. |
+| `20261004_progression_snapshot_anon_execute_correction.sql` | Removes a stale direct anon EXECUTE grant from `get_player_progression()` and keeps it authenticated-only; requires canonical progression. |
 
 ### Migration ordering and history risk
 
-Version prefixes are not unique: there are five duplicate groups—`20260812` (five files), `20260819` (two), `20260821` (two), `20260908` (two), and `20260921` (two). Supabase migration history commonly identifies versions by timestamp; same-version files and filename sorting cannot be treated as a reliable dependency order. The 20260812 README/header dependencies also require DBA review rather than lexical application. The 20260921 ACL correction sorts before the main RPC definition by filename, so it is not safe to infer an execution order from sort alone.
+Version prefixes are not unique: there are six duplicate groups—`20260812` (five files), `20260819` (two), `20260821` (two), `20260908` (two), `20260914` (two), and `20260921` (two). Supabase migration history commonly identifies versions by timestamp; same-version files and filename sorting cannot be treated as a reliable dependency order. The 20260812 README/header dependencies also require DBA review rather than lexical application. The 20260921 ACL correction sorts before the main RPC definition by filename, so it is not safe to infer an execution order from sort alone.
 
 No `db push`, `migration up`, or `migration repair` is an approved reconciliation strategy for this repository. Do not renumber files that may already be applied. The DBA should compare version rows against actual definitions, then prepare a written one-file-at-a-time plan for each known schema state. Existing and unknown history must be preserved; history edits require separate explicit authorization and a reviewed recovery plan.
 
@@ -90,27 +93,28 @@ This is the deterministic *proposed manual order* for a sanitized clean install 
 | 19 | `20260908_matchmaking_rating_hardening.sql` | Requires server game result and matchmaking settlement. |
 | 20 | `20260908_matchmaking_pairing_security.sql` | Requires queue RPC + rating/game challenge security; verify pairing ownership behavior. |
 | 21 | `20260912_multiplayer_fen_en_passant_contract.sql` | Requires chess helpers from 20260819 hardening. |
-| 22 | `20260919_canonical_player_progression.sql` | Requires auth/profile/friends/tournament base. |
-| 23 | `20260920_competitive_xp_ledger_chunking.sql` | Requires the canonical progression observer/ledger. |
-| 24 | `20260921_daily_puzzle_trust_boundary.sql` | Requires canonical progression and private schema support. |
-| 25 | `20260921_daily_puzzle_trust_boundary_anon_execute_correction.sql` | Must follow creation of `get_daily_puzzle()`. |
-| 26 | `20260922_daily_puzzle_server_verifier.sql` | Requires 20260921 assignment/catalog + chess apply-move helper. |
-| 27 | `20260923_daily_puzzle_public_rpc_anon_execute_correction.sql` | Must follow both public Daily RPC definitions. |
-| 28 | `20260924_daily_puzzle_progression_settlement_anon_execute_correction.sql` | Must follow progression settlement definition. |
-| 29 | `20260925_interactive_lesson_task_foundation.sql` | Requires lesson identity catalog and canonical progression. |
-| 30 | `20260926_interactive_lesson_capabilities_pawn.sql` | Requires lesson task foundation. |
-| 31 | `20260927_block_generic_verified_lesson_settlement.sql` | Requires capability/verified task state. |
-| 32 | `20260928_lesson_capability_task_fk.sql` | Requires task catalog and capability table. |
-| 33 | `20260929_interactive_lesson_wave_opening.sql` | Requires FK/capability foundation. |
-| 34 | `20260930_lesson_task_capability_enable_guard.sql` | Requires capability/task tables and existing rows compatible with trigger. |
-| 35 | `20261001_interactive_lesson_wave_expansion.sql` | Requires all prior verified lesson waves and guard. |
-| 36 | `20261002_interactive_lesson_choice_verifier.sql` | Requires verified lesson base and capability catalog. |
+| 22 | `20260914_phase5_p0_multiplayer_integrity.sql` | Requires the 20260912 FEN contract and server challenge functions. |
+| 23 | `20260914_phase5_p0_social_search_privacy.sql` | Requires the social privacy/presence foundation; includes the shared friends-only online-status rule. |
+| 24 | `20260919_canonical_player_progression.sql` | Requires auth/profile/friends/tournament base. |
+| 25 | `20260920_competitive_xp_ledger_chunking.sql` | Requires the canonical progression observer/ledger. |
+| 26 | `20260921_daily_puzzle_trust_boundary.sql` | Requires canonical progression and private schema support. |
+| 27 | `20260921_daily_puzzle_trust_boundary_anon_execute_correction.sql` | Must follow creation of `get_daily_puzzle()`. |
+| 28 | `20260922_daily_puzzle_server_verifier.sql` | Requires 20260921 assignment/catalog + chess apply-move helper. |
+| 29 | `20260923_daily_puzzle_public_rpc_anon_execute_correction.sql` | Must follow both public Daily RPC definitions. |
+| 30 | `20260924_daily_puzzle_progression_settlement_anon_execute_correction.sql` | Must follow progression settlement definition. |
+| 31 | `20260925_interactive_lesson_task_foundation.sql` | Requires lesson identity catalog and canonical progression. |
+| 32 | `20260926_interactive_lesson_capabilities_pawn.sql` | Requires lesson task foundation. |
+| 33 | `20260927_block_generic_verified_lesson_settlement.sql` | Requires capability/verified task state. |
+| 34 | `20260928_lesson_capability_task_fk.sql` | Requires task catalog and capability table. |
+| 35 | `20260929_interactive_lesson_wave_opening.sql` | Requires FK/capability foundation. |
+| 36 | `20260930_lesson_task_capability_enable_guard.sql` | Requires capability/task tables and existing rows compatible with trigger. |
+| 37 | `20261001_interactive_lesson_wave_expansion.sql` | Requires all prior verified lesson waves and guard. |
+| 38 | `20261002_interactive_lesson_choice_verifier.sql` | Requires verified lesson base and capability catalog. |
+| 39 | `20261004_progression_snapshot_anon_execute_correction.sql` | Requires `get_player_progression()` from the canonical progression migration. |
 
 ### Duplicate-version reconciliation rule
 
-The table above chooses an explicit semantic order *for execution planning*. It does not make the duplicate versions representable as distinct Supabase CLI migration records. Before any environment rollout, the DBA must establish the exact product/CLI version behavior for 8-digit versions and duplicate version rows on a disposable clone, compare the proposed order to actual SQL definitions and history, then approve one durable history representation. No migration-history DML, `migration repair`, renumbering, squashing, or replacement migration is allowed under this release preparation. If existing CLI history cannot unambiguously represent all same-prefix files, stop and request a separately authorized history-reconciliation design.
-
-The two untracked `20260914_phase5_p0_*.sql` files are outside this 36-file sequence. They are not prerequisites inferred from their prefix and must not be merged into this candidate without separate feature/release approval.
+The table above chooses an explicit semantic order *for execution planning*. It does not make the duplicate versions representable as distinct Supabase CLI migration records. The two `20260914` files are separate SQL changes but share one version prefix; they are both listed in their reviewed dependency order. Before any environment rollout, the DBA must establish the exact product/CLI version behavior for 8-digit versions and duplicate version rows on a disposable clone, compare the proposed order to actual SQL definitions and history, then approve one durable history representation. No migration-history DML, `migration repair`, renumbering, squashing, or replacement migration is allowed under this release preparation. If existing CLI history cannot unambiguously represent all same-prefix files, stop and request a separately authorized history-reconciliation design.
 
 ## Required object families
 

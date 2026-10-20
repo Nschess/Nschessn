@@ -107,6 +107,22 @@ forward migration preserves opponent castling rights, restricts promotion to
 pawns, enforces the existing early-abort rule on the server, and atomically
 settles mandatory terminal board states.
 
+After the social privacy and presence foundation, apply
+`supabase/migrations/20260914_phase5_p0_social_search_privacy.sql`. It keeps
+raw profile rows owner-only, exposes an allowlisted player-search/profile shape,
+and resolves social actions through public player keys. It also applies the
+shared online-visibility rule to the search result so `friends` visibility does
+not reveal presence to non-friends. After canonical progression and the lesson
+choice verifier, apply
+`supabase/migrations/20261004_progression_snapshot_anon_execute_correction.sql`
+to remove the stale direct anon EXECUTE grant from the progression snapshot.
+
+This repository contains duplicate migration version prefixes. Until the DBA
+approves a clean-install and upgrade sequence for the exact schema history,
+follow [the forward-only migration manifest](docs/PRODUCTION-SCHEMA-COMPATIBILITY.md)
+one file at a time; do not bulk-apply or sort the migration directory with the
+Supabase CLI.
+
 For private in-app player reports, apply `supabase/moderation.sql` after `supabase/friends.sql`.
 
 ## Verification
