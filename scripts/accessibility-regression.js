@@ -180,6 +180,11 @@ async function auditRouteAccessibleNames(browser) {
 
 async function checkRoute(page, route, selectors) {
   await waitForRoute(page, route);
+  await page.waitForFunction((targets) => targets.some((selector) => [...document.querySelectorAll(selector)].some((element) => {
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden";
+  })), selectors, { timeout: 5000 });
   const measurements = await measureVisibleControls(page, route, selectors);
   await assertNoHorizontalOverflow(page, route);
   return measurements;
