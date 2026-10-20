@@ -11,8 +11,9 @@ This manifest accompanies the release notices. It identifies the copyleft artifa
 - JavaScript SHA-256: `8DAED7A71AAEE09C38956E8A99DB1F2430334218937E76A48ED3B905C5B3560E`
 - WASM SHA-256: `A7ACF7F20CB81D755B39B3DD42A4BDFD6E8C8D3D203D9FBDC525E40E1F68DF08`
 - Corresponding-source verification record: [`docs/STOCKFISH-CORRESPONDING-SOURCE.md`](STOCKFISH-CORRESPONDING-SOURCE.md)
+- Mirrored source archive: [`docs/licenses/vendor/stockfish-16.0.0-source.tgz`](licenses/vendor/stockfish-16.0.0-source.tgz); npm integrity values are recorded in the corresponding-source verification record.
 
-Before distribution, retain the exact corresponding source/build inputs for these artifact hashes, include the applicable GPLv3 text, preserve all upstream copyright notices, and provide a valid written source offer or source package to recipients. The repository currently records the upstream source lineage but does not claim that the binary can be rebuilt from this checkout alone.
+Before distribution, include this exact corresponding source archive with these artifact hashes, include the applicable GPLv3 text, preserve all upstream copyright notices, and have a human reviewer clear the distribution terms. The source archive is mirrored here; this record does not claim that the binary can be reproduced from Nschess's exact build configuration using this checkout alone.
 
 ## Active copyleft piece themes
 
@@ -26,6 +27,6 @@ Before distribution, preserve each theme's copyright notice, applicable license 
 
 ## Release gate
 
-- [ ] Attach or publish the exact Stockfish corresponding source/source offer for the hashes above. The immutable package correspondence and verification record are documented in `docs/STOCKFISH-CORRESPONDING-SOURCE.md`, but the release archive or a valid written offer is not mirrored in this repository.
+- [x] Mirror the exact Stockfish corresponding-source archive for the hashes above; confirm the final release artifact includes it and complete human licensing review before publication.
 - [x] Attach the applicable GPLv2/GPLv3/AGPLv3 license texts and per-theme notices in `docs/licenses/`.
 - [x] Verify the final distribution still contains only the approved active piece themes; final clean-build verification remains a release check.

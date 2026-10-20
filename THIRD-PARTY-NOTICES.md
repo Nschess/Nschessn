@@ -10,7 +10,7 @@ This file records the third-party software and content currently used by the rel
 
 ### Stockfish.js 16
 
-`assets/stockfish/stockfish-nnue-16-single.js` and `assets/stockfish/stockfish-nnue-16-single.wasm` are Stockfish.js 16 build artifacts. The local JavaScript header identifies nmrugg's Stockfish.js project and GPLv3 licensing. The immutable `stockfish@16.0.0` package correspondence and hash verification are recorded in [`docs/STOCKFISH-CORRESPONDING-SOURCE.md`](docs/STOCKFISH-CORRESPONDING-SOURCE.md) and [`docs/THIRD-PARTY-SOURCE-MANIFEST.md`](docs/THIRD-PARTY-SOURCE-MANIFEST.md). Redistribution requires preserving the applicable GPLv3 notices, license text, and corresponding-source offer.
+`assets/stockfish/stockfish-nnue-16-single.js` and `assets/stockfish/stockfish-nnue-16-single.wasm` are Stockfish.js 16 build artifacts. The local JavaScript header identifies nmrugg's Stockfish.js project and GPLv3 licensing. The exact corresponding-source archive is available as [`Stockfish.js 16.0.0 source`](docs/licenses/vendor/stockfish-16.0.0-source.tgz); package correspondence and hash verification are recorded in [`docs/STOCKFISH-CORRESPONDING-SOURCE.md`](docs/STOCKFISH-CORRESPONDING-SOURCE.md) and [`docs/THIRD-PARTY-SOURCE-MANIFEST.md`](docs/THIRD-PARTY-SOURCE-MANIFEST.md). Redistribution requires preserving the applicable GPLv3 notices, license text, and corresponding source with the release.
 
 ### Lucide and Feather-derived icons
 
