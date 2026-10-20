@@ -28,6 +28,7 @@ const scopeFlag = process.argv.find((value) => value.startsWith("--scope="));
 const scope = scopeFlag ? scopeFlag.slice("--scope=".length) : "all";
 const scenarioFlag = process.argv.find((value) => value.startsWith("--scenario="));
 const scenarioFilter = scenarioFlag ? scenarioFlag.slice("--scenario=".length).toLowerCase() : "";
+const pageErrors = [];
 if (!["all", "layout", "recommendations", "lifecycle"].includes(scope)) throw new Error("--scope must be layout, recommendations, lifecycle, or all.");
 
 function loadSupportedLessonIds() {
@@ -199,7 +200,7 @@ async function newFixturePage(browser, viewport, state) {
     return route.abort();
   });
   const page = await context.newPage();
-  page.on("pageerror", (error) => console.error(`PAGEERROR ${error.message}`));
+  page.on("pageerror", (error) => pageErrors.push({ url: page.url(), message: error.message }));
   return { context, page };
 }
 
@@ -455,6 +456,7 @@ async function main() {
     });
     if (!liveOnly) await runPresentationAcceptance(browser);
     if (live) await runLiveReadOnlyAcceptance(browser);
+    assert.deepEqual(pageErrors, [], `Uncaught browser errors during Training Hub acceptance: ${JSON.stringify(pageErrors)}.`);
     report("Training Hub browser acceptance", live
       ? (liveOnly ? "live read-only checks passed" : "presentation and live read-only checks passed")
       : "presentation checks passed");

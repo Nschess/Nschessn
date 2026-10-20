@@ -15,6 +15,10 @@ const accessibleControlRoles = new Set([
   "tab", "menuitem", "option", "slider", "spinbutton"
 ]);
 
+function assertNoPageErrors(pageErrors, scope) {
+  assert.deepEqual(pageErrors, [], `${scope}: uncaught browser errors: ${JSON.stringify(pageErrors)}.`);
+}
+
 function waitForServer() {
   return new Promise((resolve, reject) => {
     const started = Date.now();
@@ -129,6 +133,8 @@ async function auditRouteAccessibleNames(browser) {
   await installOfflineSupabaseFixture(context);
   await installOptionalCdnFixtures(context);
   const page = await context.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push({ route: new URL(page.url()).hash, message: error.message }));
   let accessibility = null;
   const routes = [
     { hash: "top", name: "home", selector: "#top", activePanel: "" },
@@ -164,6 +170,7 @@ async function auditRouteAccessibleNames(browser) {
       name: await checkAccessibleDialogName(accessibility),
       controls: await checkInteractiveAccessibleNames(accessibility, "search dialog")
     });
+    assertNoPageErrors(pageErrors, "primary-route accessible-name audit");
     return results;
   } finally {
     if (accessibility) await accessibility.detach();
@@ -240,6 +247,8 @@ async function runViewport(browser, viewport) {
   await installOfflineSupabaseFixture(context);
   await installOptionalCdnFixtures(context);
   const page = await context.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push({ route: new URL(page.url()).hash, message: error.message }));
   try {
     const results = { viewport: `${viewport.width}x${viewport.height}`, controls: 0 };
     const loginSelectors = [
@@ -255,7 +264,10 @@ async function runViewport(browser, viewport) {
     results.controls += (await checkPlay(page)).length;
     await checkBotPlayTouchTarget(page);
     if (viewport.width <= 390) await checkDialogKeyboardBehavior(page);
-    if (focusedOnly) return results;
+    if (focusedOnly) {
+      assertNoPageErrors(pageErrors, `accessibility ${viewport.width}x${viewport.height}`);
+      return results;
+    }
     const puzzleMeasurements = await checkRoute(page, "puzzles", [
       "#puzzles :is(.real-puzzle-modes, .real-puzzle-difficulties) .mission-button",
       "#puzzles .real-puzzle-card[for=\"realPuzzleSelect\"] select",
@@ -285,6 +297,7 @@ async function runViewport(browser, viewport) {
       "#settingsShell select",
       "#settingsShell .settings-actions .button"
     ])).length;
+    assertNoPageErrors(pageErrors, `accessibility ${viewport.width}x${viewport.height}`);
     return results;
   } finally {
     await context.close();

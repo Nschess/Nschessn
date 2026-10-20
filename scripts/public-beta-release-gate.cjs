@@ -294,7 +294,9 @@ try {
     const accessibilityRegressionChecksNames = /Accessibility\.getFullAXTree/.test(accessibilityRegressionSource)
       && /interactive controls must have screen-reader names/.test(accessibilityRegressionSource)
       && /role\?\.value === "dialog"/.test(accessibilityRegressionSource)
-      && /Search dialog must have an accessible name/.test(accessibilityRegressionSource);
+      && /Search dialog must have an accessible name/.test(accessibilityRegressionSource)
+      && /page\.on\("pageerror"/.test(accessibilityRegressionSource)
+      && /uncaught browser errors/.test(accessibilityRegressionSource);
     const ciAccessibilityRegression = accessibilityPackageScript && accessibilityRegressionChecksNames
       && /npm run test:accessibility/.test(verifyWorkflow)
       && /playwright install --with-deps chromium/.test(verifyWorkflow);
@@ -319,11 +321,14 @@ try {
       ? fs.readFileSync(trainingHubBrowserPath, "utf8")
       : "";
     const trainingHubPackageScript = packageJson.scripts?.["test:training-hub-browser"] === "node scripts/training-hub-browser-e2e.cjs --scope=all";
+    const trainingHubPageErrorsFailTheTest = /page\.on\("pageerror"/.test(trainingHubBrowserSource)
+      && /assert\.deepEqual\(pageErrors, \[\], `Uncaught browser errors during Training Hub acceptance:/.test(trainingHubBrowserSource);
     const trainingHubFixtureIsCredentialFree = /E2E_SUPABASE_URL:\s*""/.test(trainingHubBrowserSource)
       && /E2E_SUPABASE_ANON_KEY:\s*""/.test(trainingHubBrowserSource)
       && /context\.route\("https:\/\/\*\*\/\*"/.test(trainingHubBrowserSource)
       && /return route\.abort\(\)/.test(trainingHubBrowserSource);
     const ciTrainingHubBrowser = trainingHubPackageScript && trainingHubFixtureIsCredentialFree
+      && trainingHubPageErrorsFailTheTest
       && /npm run test:training-hub-browser/.test(verifyWorkflow)
       && /playwright install --with-deps chromium/.test(verifyWorkflow);
     const ciSiteBuildAssets = /node scripts\/verify-site\.js/.test(verifyWorkflow)
@@ -334,7 +339,7 @@ try {
     const offlineCiContracts = ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression
       && ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression
       && ciFullscreenRegression && ciAccessibilityRegression && ciTrainingHubBrowser && ciRecoveryRegression && ciLearningSecurity && ciDailyLoopRegression && ciSiteBuildAssets;
-    record(ciNode24 && offlineCiContracts && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; safety/social/progression/multiplayer=" + (ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression) + "; Admin/API/logout/fullscreen=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; screen-reader names/responsive accessibility=" + ciAccessibilityRegression + "; credential-free Training Hub browser acceptance=" + ciTrainingHubBrowser + "; recovery safety=" + ciRecoveryRegression + "; Daily Puzzle/lesson security=" + ciLearningSecurity + "; adaptive Daily Training Hub=" + ciDailyLoopRegression + "; site/build/assets=" + ciSiteBuildAssets + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
+    record(ciNode24 && offlineCiContracts && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; safety/social/progression/multiplayer=" + (ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression) + "; Admin/API/logout/fullscreen=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; accessible names/touch/no uncaught page errors=" + ciAccessibilityRegression + "; credential-free Training Hub/no uncaught page errors=" + ciTrainingHubBrowser + "; recovery safety=" + ciRecoveryRegression + "; Daily Puzzle/lesson security=" + ciLearningSecurity + "; adaptive Daily Training Hub=" + ciDailyLoopRegression + "; site/build/assets=" + ciSiteBuildAssets + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
 
     const helper = fs.readFileSync(path.join(apiRoot, "_supabase.js"), "utf8");
     const authConfig = fs.readFileSync(path.join(apiRoot, "auth-config.js"), "utf8");
