@@ -14,7 +14,7 @@ const { spawnSync } = require("node:child_process");
 const RELEASE_COMMIT = "e51be2e31a815eb4ef52183bfb5a8934e18b16cb";
 const repo = path.resolve(__dirname, "..");
 const evidenceFields = [
-  ["hostingProjectAndDomainVerified", "Owner verified the intended Vercel project, production domain, root directory, and deployment target."],
+  ["hostingProjectAndDomainVerified", "Owner verified the active Vercel project/team/repository, production domain and ownership, root directory, production branch, and deployment target."],
   ["productionApiSmokeVerified", "Production /api/auth-config, /api/health, /api/leaderboard, and account-delete behavior were smoke-tested."],
   ["productionSupabaseAuthVerified", "Production Supabase project identity, Site URL, redirect allowlist, and OAuth callback were checked."],
   ["productionEnvironmentVerified", "Required production environment variable names are configured in the correct scopes; server credentials remain server-only."],
@@ -356,8 +356,6 @@ try {
     const pagesPermissions = /pages:\s*write|id-token:\s*write/.test(pagesWorkflow);
     const pagesConflict = pagesActionDeploys || pagesPermissions;
     record(pagesConflict ? "BLOCKED" : "PASS", "GitHub Pages static-deploy prevention", `push verification=${pagesDeploysOnMain}; deploy/upload action=${pagesActionDeploys}; Pages write permissions=${pagesPermissions}; static build includes api/=${!pagesOmitsApi}; Vercel config present=${vercelConfigPresent}`);
-    record("NOT VERIFIED", "Active Vercel project wiring", "The active project, root directory, production branch and domain must be confirmed in the Vercel owner dashboard.");
-
     const migrations = listCommittedMigrations(sourceRoot, sourceCommit) || [];
     const versionGroups = new Map();
     for (const name of migrations) {
