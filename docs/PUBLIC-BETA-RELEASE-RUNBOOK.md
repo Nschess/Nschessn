@@ -86,6 +86,7 @@ npm run test:social-search-privacy
 npm run test:player-progression
 npm run test:supabase-logical-recovery
 npm run test:learning-security
+npm run test:daily-loop
 node scripts/verify-site.js
 node --check api/_supabase.js
 node --check api/auth-config.js

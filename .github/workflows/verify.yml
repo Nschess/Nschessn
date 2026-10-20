@@ -24,6 +24,8 @@ jobs:
         run: npm run test:supabase-logical-recovery
       - name: Daily Puzzle and verified lesson security contracts
         run: npm run test:learning-security
+      - name: Adaptive Daily Training Hub contracts
+        run: npm run test:daily-loop
       - run: node scripts/verify-site.js
       - run: node --check api/_supabase.js && node --check api/auth-config.js && node --check api/health.js && node --check api/leaderboard.js && node --check api/account-delete.js
       - name: Public beta Admin route boundary
