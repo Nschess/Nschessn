@@ -292,7 +292,9 @@ try {
       : "";
     const accessibilityPackageScript = packageJson.scripts?.["test:accessibility"] === "node scripts/accessibility-regression.js";
     const accessibilityRegressionChecksNames = /Accessibility\.getFullAXTree/.test(accessibilityRegressionSource)
-      && /interactive controls must have screen-reader names/.test(accessibilityRegressionSource);
+      && /interactive controls must have screen-reader names/.test(accessibilityRegressionSource)
+      && /role\?\.value === "dialog"/.test(accessibilityRegressionSource)
+      && /Search dialog must have an accessible name/.test(accessibilityRegressionSource);
     const ciAccessibilityRegression = accessibilityPackageScript && accessibilityRegressionChecksNames
       && /npm run test:accessibility/.test(verifyWorkflow)
       && /playwright install --with-deps chromium/.test(verifyWorkflow);

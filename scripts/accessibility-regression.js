@@ -116,6 +116,14 @@ async function checkInteractiveAccessibleNames(accessibility, route) {
   return controls.length;
 }
 
+async function checkAccessibleDialogName(accessibility) {
+  const { nodes } = await accessibility.send("Accessibility.getFullAXTree");
+  const dialog = nodes.find((node) => !node.ignored && node.role?.value === "dialog");
+  const name = String(dialog?.name?.value || "").trim();
+  assert(name, "Search dialog must have an accessible name.");
+  return name;
+}
+
 async function auditRouteAccessibleNames(browser) {
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, serviceWorkers: "block" });
   await installOfflineSupabaseFixture(context);
@@ -151,7 +159,11 @@ async function auditRouteAccessibleNames(browser) {
       const dialog = document.getElementById("siteSearchDialog");
       return Boolean(dialog && !dialog.hidden && getComputedStyle(dialog).display !== "none");
     }, null, { timeout: 3000 });
-    results.push({ route: "search dialog", controls: await checkInteractiveAccessibleNames(accessibility, "search dialog") });
+    results.push({
+      route: "search dialog",
+      name: await checkAccessibleDialogName(accessibility),
+      controls: await checkInteractiveAccessibleNames(accessibility, "search dialog")
+    });
     return results;
   } finally {
     if (accessibility) await accessibility.detach();
