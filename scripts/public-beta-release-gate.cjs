@@ -32,11 +32,19 @@ const evidenceFields = [
 
 const results = [];
 const preparedOverlaySha256 = Object.freeze({
-  "scripts/verify-site.js": "8f67d202ffa632ec90c63da8f1772292deac1498997c7bf915eb3319848d9f56",
+  "scripts/verify-site.js": "8ccc5506fc7e74bc4ad6b9edadf18aef3af9d9dc247d22cb3e1d2e86bb04fd77",
+  "scripts/build-pages.js": "591fde916c3762866bad0e866b10d36b3bbbc0e0187641cba4357b47c5ef7313",
+  "scripts/check-deploy-assets.js": "9a7698686d702c6308c07a2d8bfac6ea6aaf89492ae043ac6aa7b9402290b691",
+  "scripts/accessibility-regression.js": "18ffb9a09e020be29beb9fe3fcb8a2fc0a9c31926ee231e478d4f6def77a262e",
+  "third-party-notices.html": "cf640eafb5781b5a014d5147c10a573a661860e0595517d7fce2dfdef6d30c27",
+  "THIRD-PARTY-NOTICES.md": "32c869b857cb2f331fb88cb51214a553457c5ec162922d00e358c24276fa68c2",
+  "docs/STOCKFISH-CORRESPONDING-SOURCE.md": "8d9b5451572c5676e77c1d637cc25595120211fd7ad6d0a4544297b095fbdfec",
+  "docs/THIRD-PARTY-SOURCE-MANIFEST.md": "dfa90a072e9453793acebcc746aece74d085cc4745876e7019a1ee00dac20d1f",
+  "docs/licenses/README.md": "2a8cf07e3ada15a3b500f5682876bab1b1f4d86e3436481ec657a87bc5f3e91f",
   "scripts/auth-logout-regression.js": "33672589173c2d88a425ad816f55a53c15551b68f02fb27479673b1c54c19f02",
   "scripts/review-fullscreen-regression.js": "9617c93fa0214bbd0822d71d54b226d1492c7023d6b0352bc0f4a0c78985d949",
   ".github/workflows/deploy-pages.yml": "d3ff851eba0fff96be56f4a84bbb218366206b148203bd85b97048c32ee1ca42",
-  ".github/workflows/verify.yml": "fd37a12a1eb3a4fe12af7cc6c8d1506d29339cbc0ca636ace6fc8c5b43669417",
+  ".github/workflows/verify.yml": "28f7b3612531b34b546a050d4102778e59fc5e58377654ebb19b0de3ec2d50a6",
   "scripts/public-admin-beta-regression.cjs": "233ba66bb2b52633462841b9ccdc38a18501e3a3cf83210d92c55ac64ee6b4a4",
   "scripts/public-admin-beta-browser-regression.cjs": "5cb22b4cdf5d7ed30d89a74de12d8726ed8e6c84893363864079a21b5f25854c",
   "scripts/api-release-regression.cjs": "258f4a6677b0e9f85e9df6e957ac71ce0de9c534e5b8d46b038ecd320cadb9d1",
@@ -117,12 +125,32 @@ function copyPreparedFile(relativePath, sourceRoot) {
   fs.copyFileSync(source, destination);
 }
 
+function copyPreparedStockfishSource(sourceRoot) {
+  const relativePath = "docs/licenses/vendor/stockfish-16.0.0-source.tgz";
+  const source = path.join(repo, relativePath);
+  if (!fs.existsSync(source)) throw new Error(`Prepared candidate file is missing: ${relativePath}`);
+  const expectedIntegrity = "sha512-uu4AqsE2x0tD+SsYzZy4UtqeH4U9zDi1V8loDFDbMwCtvumGXF9j81Pg1ZmIkUgZhwQqPxQAv8IN5oy6hZa7Bw==";
+  const actualIntegrity = `sha512-${crypto.createHash("sha512").update(fs.readFileSync(source)).digest("base64")}`;
+  if (actualIntegrity !== expectedIntegrity) throw new Error(`Prepared candidate source archive failed its integrity check: ${relativePath}`);
+  const destination = path.join(sourceRoot, relativePath);
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+  fs.copyFileSync(source, destination);
+}
+
 function applyPreparedCandidateOverlays(sourceRoot) {
-  // Copy only the three reviewed test-only deltas and this mission's owned
-  // release tooling. Mixed product files are patched onto the clean frozen
-  // source with exact anchors; unrelated dirty hunks never enter this snapshot.
+  // Copy the reviewed, hash-pinned source, CI, and compliance overlays. Product
+  // markup is patched onto the clean frozen source with exact anchors; unrelated
+  // dirty hunks never enter this snapshot.
   for (const file of [
     "scripts/verify-site.js",
+    "scripts/build-pages.js",
+    "scripts/check-deploy-assets.js",
+    "scripts/accessibility-regression.js",
+    "third-party-notices.html",
+    "THIRD-PARTY-NOTICES.md",
+    "docs/STOCKFISH-CORRESPONDING-SOURCE.md",
+    "docs/THIRD-PARTY-SOURCE-MANIFEST.md",
+    "docs/licenses/README.md",
     "scripts/auth-logout-regression.js",
     "scripts/review-fullscreen-regression.js",
     ".github/workflows/deploy-pages.yml",
@@ -132,6 +160,7 @@ function applyPreparedCandidateOverlays(sourceRoot) {
     "scripts/api-release-regression.cjs",
     "scripts/playwright-runtime.cjs"
   ]) copyPreparedFile(file, sourceRoot);
+  copyPreparedStockfishSource(sourceRoot);
 
   const appPath = path.join(sourceRoot, "assets", "app.js");
   let app = fs.readFileSync(appPath, "utf8");
@@ -142,10 +171,18 @@ function applyPreparedCandidateOverlays(sourceRoot) {
 
   const indexPath = path.join(sourceRoot, "index.html");
   let html = fs.readFileSync(indexPath, "utf8");
+  html = replaceExactlyOnce(html, /(<a href="account-deletion\.html">Delete Account<\/a>)(\s*<\/nav>)/, "$1\n        <a href=\"third-party-notices.html\">Open-source notices</a>$2", "open-source notices footer link");
   html = replaceExactlyOnce(html, /<section id="admin" class="section-dark" aria-labelledby="admin-title" data-admin-panel>/, "<section id=\"admin\" class=\"section-dark\" aria-labelledby=\"admin-title\" data-admin-panel hidden>", "hidden Admin panel markup");
   html = replaceExactlyOnce(html, /<h2 id="admin-title">Admin Control Panel<\/h2>/, "<h2 id=\"admin-title\">Admin tools unavailable</h2>", "Admin placeholder heading");
   html = replaceExactlyOnce(html, /<p class="section-intro">Server-gated tools for authorized admins only\. This panel stays locked unless your backend confirms an admin session\.<\/p>/, "<p class=\"section-intro\">Administrative tools are disabled for the public beta until reviewed server-side authorization and API routes are available.</p>", "Admin availability explanation");
   fs.writeFileSync(indexPath, html);
+
+  for (const file of ["privacy.html", "terms.html", "account-deletion.html"]) {
+    const pagePath = path.join(sourceRoot, file);
+    let page = fs.readFileSync(pagePath, "utf8");
+    page = replaceExactlyOnce(page, /<\/footer>/, " · <a href=\"third-party-notices.html\">Open-source notices</a></footer>", `${file} notices footer link`);
+    fs.writeFileSync(pagePath, page);
+  }
 
   const packagePath = path.join(sourceRoot, "package.json");
   let packageJson = fs.readFileSync(packagePath, "utf8");

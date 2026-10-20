@@ -2,10 +2,11 @@ const fs = require("fs");
 const path = require("path");
 
 const siteDir = path.resolve(process.argv[2] || path.resolve(__dirname, ".."));
-const indexPath = path.join(siteDir, "index.html");
-const html = fs.readFileSync(indexPath, "utf8");
+const htmlPages = ["index.html", "privacy.html", "terms.html", "account-deletion.html", "third-party-notices.html"]
+  .map((relativePath) => fs.readFileSync(path.join(siteDir, relativePath), "utf8"));
 const required = [
   "index.html",
+  "third-party-notices.html",
   "assets/stockfish/stockfish-nnue-16-single.js",
   "assets/stockfish/stockfish-nnue-16-single.wasm",
   "THIRD-PARTY-NOTICES.md",
@@ -16,7 +17,8 @@ const required = [
   "docs/licenses/GPL-2.0.txt",
   "docs/licenses/GPL-3.0.txt",
   "docs/licenses/AGPL-3.0.txt",
-  "docs/licenses/PIECE-THEME-NOTICES.md"
+  "docs/licenses/PIECE-THEME-NOTICES.md",
+  "docs/licenses/vendor/stockfish-16.0.0-source.tgz"
 ];
 
 const refs = new Set(required);
@@ -27,9 +29,11 @@ const addRef = (value) => {
   refs.add(value.split(/[?#]/)[0]);
 };
 
-for (const match of html.matchAll(/<[^>]+\b(?:src|href)=["']([^"']+)["'][^>]*>/gi)) addRef(match[1]);
-const styles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => match[1]).join("\n");
-for (const match of styles.matchAll(/url\(["']?([^"')]+)["']?\)/gi)) addRef(match[1]);
+for (const page of htmlPages) {
+  for (const match of page.matchAll(/<[^>]+\b(?:src|href)=["']([^"']+)["'][^>]*>/gi)) addRef(match[1]);
+  const styles = [...page.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => match[1]).join("\n");
+  for (const match of styles.matchAll(/url\(["']?([^"')]+)["']?\)/gi)) addRef(match[1]);
+}
 
 const appJsPath = path.join(siteDir, "assets", "app.js");
 if (fs.existsSync(appJsPath)) {

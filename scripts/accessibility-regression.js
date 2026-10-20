@@ -178,6 +178,46 @@ async function auditRouteAccessibleNames(browser) {
   }
 }
 
+async function auditThirdPartyNotices(browser) {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, serviceWorkers: "block" });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push({ route: new URL(page.url()).pathname, message: error.message }));
+  try {
+    await page.goto(`${baseUrl}/privacy.html`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("link", { name: "Open-source notices", exact: true }).click();
+    await page.waitForURL("**/third-party-notices.html");
+    await page.getByRole("heading", { name: "Open-source notices", exact: true }).waitFor();
+    const sourceLink = page.getByRole("link", { name: "Download corresponding source package (62.8 MB)", exact: true });
+    assert.equal(await sourceLink.getAttribute("href"), "docs/licenses/vendor/stockfish-16.0.0-source.tgz");
+    assert.equal(await sourceLink.getAttribute("download"), "");
+    const accessibility = await context.newCDPSession(page);
+    try {
+      await accessibility.send("Accessibility.enable");
+      const controls = await checkInteractiveAccessibleNames(accessibility, "open-source notices");
+      const results = [];
+      for (const viewport of [
+        { width: 1366, height: 900 },
+        { width: 390, height: 844 },
+        { width: 320, height: 844 }
+      ]) {
+        await page.setViewportSize(viewport);
+        const box = await sourceLink.boundingBox();
+        assert.ok(box && box.width >= 43.5 && box.height >= 43.5,
+          `open-source notices: source download link must be a usable touch target at ${viewport.width}px, got ${JSON.stringify(box)}.`);
+        await assertNoHorizontalOverflow(page, `open-source notices ${viewport.width}px`);
+        results.push({ viewport: `${viewport.width}x${viewport.height}`, controls, downloadTarget: { width: box.width, height: box.height } });
+      }
+      assertNoPageErrors(pageErrors, "open-source notices");
+      return results;
+    } finally {
+      await accessibility.detach();
+    }
+  } finally {
+    await context.close();
+  }
+}
+
 async function checkRoute(page, route, selectors) {
   await waitForRoute(page, route);
   await page.waitForFunction((targets) => targets.some((selector) => [...document.querySelectorAll(selector)].some((element) => {
@@ -326,6 +366,8 @@ async function main() {
     await waitForServer();
     const accessibleNameResults = await auditRouteAccessibleNames(browser);
     process.stdout.write(`PASS accessible names across primary routes ${JSON.stringify(accessibleNameResults)}\n`);
+    const noticesResults = await auditThirdPartyNotices(browser);
+    process.stdout.write(`PASS open-source notices accessibility and responsive layout ${JSON.stringify(noticesResults)}\n`);
     const results = [];
     for (const viewport of [
       { width: 1366, height: 900 },

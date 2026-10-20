@@ -1,6 +1,22 @@
 const fs = require("fs");
+const crypto = require("crypto");
 
 const html = fs.readFileSync("index.html", "utf8");
+const noticesPage = fs.readFileSync("third-party-notices.html", "utf8");
+const stockfishSourcePath = "docs/licenses/vendor/stockfish-16.0.0-source.tgz";
+const stockfishSourceSha512 = "sha512-uu4AqsE2x0tD+SsYzZy4UtqeH4U9zDi1V8loDFDbMwCtvumGXF9j81Pg1ZmIkUgZhwQqPxQAv8IN5oy6hZa7Bw==";
+if (!/href=["']third-party-notices\.html["']/.test(html)) throw new Error("The app footer must expose the open-source notices page.");
+if (!/<h1>Open-source notices<\/h1>/.test(noticesPage)) throw new Error("Missing the user-facing open-source notices page.");
+if (!noticesPage.includes(`href="${stockfishSourcePath}"`)) {
+  throw new Error("The open-source notices page must link the corresponding Stockfish source archive.");
+}
+for (const policyPage of ["privacy.html", "terms.html", "account-deletion.html"]) {
+  if (!fs.readFileSync(policyPage, "utf8").includes('href="third-party-notices.html"')) {
+    throw new Error(`${policyPage} must expose the open-source notices page in its footer.`);
+  }
+}
+const stockfishSourceHash = `sha512-${crypto.createHash("sha512").update(fs.readFileSync(stockfishSourcePath)).digest("base64")}`;
+if (stockfishSourceHash !== stockfishSourceSha512) throw new Error("The mirrored Stockfish source archive failed its npm integrity check.");
 const appCssPath = "assets/app.css";
 const appScriptPath = "assets/app.js";
 const serviceWorkerPath = "service-worker.js";
@@ -8,6 +24,7 @@ if (!fs.existsSync(appCssPath) || !fs.existsSync(appScriptPath)) throw new Error
 const appCss = fs.readFileSync(appCssPath, "utf8");
 const appScript = fs.readFileSync(appScriptPath, "utf8");
 const serviceWorker = fs.readFileSync(serviceWorkerPath, "utf8");
+if (serviceWorker.includes("stockfish-16.0.0-source.tgz")) throw new Error("The large corresponding-source archive must stay outside the offline precache.");
 if (/#play\.is-review-mode/.test(appCss)) throw new Error("Game Review CSS must not target the shared Play workspace.");
 if (!/<link[^>]+href=["']assets\/app\.css(?:\?[^"']*)?["'][^>]*>/i.test(html)) throw new Error("Missing external application stylesheet link.");
 if (!/<script\b[^>]*\bsrc=["']assets\/app\.js(?:\?[^"']*)?["'][^>]*><\/script>/i.test(html)) throw new Error("Missing external application script link.");

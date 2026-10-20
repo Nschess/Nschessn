@@ -8,6 +8,7 @@ const staticEntries = [
   "privacy.html",
   "terms.html",
   "account-deletion.html",
+  "third-party-notices.html",
   "offline.html",
   "service-worker.js",
   "favicon.svg",
