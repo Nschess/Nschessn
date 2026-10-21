@@ -114,8 +114,12 @@ function staticContract() {
   const installShellStart = serviceWorker.indexOf("const APP_SHELL");
   const installShellEnd = serviceWorker.indexOf('self.addEventListener("install"');
   const installShell = serviceWorker.slice(installShellStart, installShellEnd);
-  assert.doesNotMatch(installShell, /assets\/vendor\/chess\.js-1\.0\.0\.mjs/,
-    "The route-specific chess runtime must not block the initial offline shell install.");
+  [
+    "assets/vendor/chess.js-1.0.0.mjs",
+    "assets/stockfish/stockfish-nnue-16-single.js",
+    "assets/stockfish/stockfish-nnue-16-single.wasm"
+  ].forEach((asset) => assert(installShell.includes(asset),
+    `The fresh-install offline AI shell must precache ${asset}.`));
   assert.match(serviceWorker, /caches\.match\(request\)\.then\(\(cached\) => cached \|\| fetch\(request\)/,
     "The local chess runtime must remain cacheable after its first route request.");
 }
@@ -572,6 +576,71 @@ async function runResponsiveBoardContract(browser) {
   }
 }
 
+async function runFreshInstallOfflinePlayContract(browser) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    serviceWorkers: "allow"
+  });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  await context.route("**/*", (route) => new URL(route.request().url()).origin === baseUrl
+    ? route.continue()
+    : route.abort());
+
+  try {
+    await page.goto(`${baseUrl}/#bots`, { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 15000 });
+    const cacheState = await page.evaluate(async () => {
+      const names = await caches.keys();
+      const cache = await caches.open("nschess-shell-v192-offline-play-ai");
+      const paths = [
+        "/assets/vendor/chess.js-1.0.0.mjs",
+        "/assets/stockfish/stockfish-nnue-16-single.js",
+        "/assets/stockfish/stockfish-nnue-16-single.wasm"
+      ];
+      const assets = await Promise.all(paths.map(async (path) => ({
+        path,
+        cached: Boolean(await cache.match(new URL(path, location.origin).href))
+      })));
+      return { names, assets };
+    });
+    assert(cacheState.names.includes("nschess-shell-v192-offline-play-ai"),
+      `Fresh install did not activate the offline-play shell cache: ${JSON.stringify(cacheState)}`);
+    assert(cacheState.assets.every((asset) => asset.cached),
+      `Fresh install did not precache every local AI runtime asset: ${JSON.stringify(cacheState.assets)}`);
+
+    await page.locator("#aiBotRoster [data-ai-bot-play]").first().waitFor({ state: "visible", timeout: 15000 });
+    await context.setOffline(true);
+    await page.locator("#aiBotRoster [data-ai-bot-play]").first().click();
+    await page.locator("#aiGameReady").waitFor({ state: "visible" });
+    await page.waitForFunction(() => document.getElementById("aiGameReady")?.dataset.ready === "true", null, { timeout: 15000 });
+    await page.locator("#aiGameReadyStart").click();
+    await page.waitForFunction(() => document.querySelectorAll("#coachBoard [data-square]").length === 64
+      && document.getElementById("play")?.classList.contains("is-active-game"), null, { timeout: 15000 });
+    await page.locator('#coachBoard [data-square][draggable="true"]').first().click();
+    await page.locator("#coachBoard [data-square].legal").first().click();
+    await page.waitForFunction(() => {
+      const row = document.querySelector("#moveHistory .move-pair");
+      return Boolean(row && [...row.querySelectorAll("span")].filter((span) => span.textContent.trim()).length >= 2);
+    }, null, { timeout: 30000 });
+    const finalState = await page.evaluate(() => ({
+      online: navigator.onLine,
+      route: location.hash,
+      boardSquares: document.querySelectorAll("#coachBoard [data-square]").length,
+      turn: document.getElementById("gameTurnBadge")?.textContent.trim() || "",
+      moveHistory: document.getElementById("moveHistory")?.textContent.trim() || ""
+    }));
+    assert.equal(finalState.online, false, "Offline AI gameplay unexpectedly regained a network connection.");
+    assert.equal(finalState.boardSquares, 64, "Offline AI game lost its board.");
+    assert.equal(pageErrors.length, 0, `Offline AI gameplay raised page errors: ${pageErrors.join(" | ")}`);
+    process.stdout.write(`PASS fresh-install offline guest AI game ${JSON.stringify({ cacheState, finalState })}\n`);
+  } finally {
+    await context.close();
+  }
+}
+
 async function readFullscreenBoardState(page) {
   return page.evaluate(() => {
     const board = document.querySelector("#coachBoard");
@@ -795,6 +864,7 @@ async function main() {
     await waitForServer(server, () => serverOutput.trim());
     const fullscreenMeasurements = await runFullscreenResponsiveContract(browser);
     await runRuntimeContract(browser);
+    await runFreshInstallOfflinePlayContract(browser);
     await runResponsiveBoardContract(browser);
     process.stdout.write(`PASS board sizing and local chess runtime regression ${JSON.stringify(fullscreenMeasurements)}\n`);
   } finally {

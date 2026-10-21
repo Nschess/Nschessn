@@ -1,7 +1,7 @@
-// Bump this name whenever the shipped shell changes. Keep only the critical
-// shell in the install cache; route modules and optional styles are cached
-// after their first request so install work stays small.
-const CACHE_NAME = "nschess-shell-v191-release-readiness-ux";
+// Bump this name whenever the shipped shell changes. Precache the small local
+// chess rules and Stockfish runtime too, so a fresh install can start guest AI
+// play before the player has opened a game online.
+const CACHE_NAME = "nschess-shell-v192-offline-play-ai";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -10,6 +10,9 @@ const APP_SHELL = [
   "./assets/app.css?v=review-v220-release-readiness-ux",
   "./assets/auth-redirect-policy.js?v=review-v203-focus-fit-pieces",
   "./assets/app.js?v=play-multiplayer-truth-v241-release-readiness-ux",
+  "./assets/vendor/chess.js-1.0.0.mjs",
+  "./assets/stockfish/stockfish-nnue-16-single.js",
+  "./assets/stockfish/stockfish-nnue-16-single.wasm",
   "./site.webmanifest",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png"
