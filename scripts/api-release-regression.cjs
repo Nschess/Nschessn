@@ -9,6 +9,7 @@ process.env.SUPABASE_SECRET_KEY = "test-only-preferred-server-key";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "test-only-legacy-server-key";
 process.env.AUTH_SITE_URL = "https://nschessn.vercel.app";
 process.env.AUTH_REDIRECT_ORIGINS = "https://preview.nschessn.invalid,https://nschessn.vercel.app";
+process.env.NSCHESS_RELEASE_BACKEND_CAPABILITIES = "username-availability,social,daily-puzzle,lessons,progression,unknown-capability";
 
 const calls = [];
 let healthProbeStatus = 200;
@@ -72,8 +73,10 @@ async function main() {
   assert.deepEqual(response.payload, {
     url: process.env.SUPABASE_URL,
     anonKey: process.env.SUPABASE_PUBLISHABLE_KEY,
-    authRedirectOrigins: ["https://nschessn.vercel.app", "https://preview.nschessn.invalid"]
+    authRedirectOrigins: ["https://nschessn.vercel.app", "https://preview.nschessn.invalid"],
+    backendCapabilities: ["username-availability", "social", "daily-puzzle", "lessons", "progression"]
   });
+  assert.equal(response.payload.backendCapabilities.includes("unknown-capability"), false, "unknown public capability values must fail closed");
   assert.equal(JSON.stringify(response.payload).includes(process.env.SUPABASE_SECRET_KEY), false, "auth config must never return the preferred server credential");
   assert.equal(JSON.stringify(response.payload).includes(process.env.SUPABASE_SERVICE_ROLE_KEY), false, "auth config must never return the legacy server credential");
 

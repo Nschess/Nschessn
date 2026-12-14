@@ -20,17 +20,17 @@ const { launchChromium } = require("./playwright-runtime.cjs");
 const root = path.resolve(__dirname, "..");
 const port = Number(process.env.DAILY_PUZZLE_FIXTURE_PORT || 4192);
 const baseUrl = `http://127.0.0.1:${port}`;
-const seedPath = path.join(root, "supabase", "migrations", "20260921_daily_puzzle_trust_boundary.sql");
+const fixturePath = path.join(root, "scripts", "fixtures", "daily-puzzle-development.json");
 
 async function loadSeedFixture() {
-  const sql = fs.readFileSync(seedPath, "utf8");
-  const row = sql.match(/\('dailydevA4k9Q2mX7pL',\s*'([^']+)',\s*array\[([^\]]+)\],\s*'Beginner',\s*10,/);
-  assert(row, "reviewed Beginner Daily seed fixture is missing from the trust-boundary migration");
-  const solution = [...row[2].matchAll(/'([^']+)'/g)].map((match) => match[1].toLowerCase());
-  assert.equal(solution.length, 1, "fixture acceptance expects the reviewed one-move Daily seed");
+  const fixtures = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
+  const row = fixtures.find((fixture) => fixture.key === "dailydevA4k9Q2mX7pL");
+  assert(row, "reviewed Beginner Daily test fixture is missing");
+  const solution = row.solution.map((move) => move.toLowerCase());
+  assert.equal(solution.length, 1, "fixture acceptance expects the reviewed one-move Daily fixture");
 
   const { Chess } = await import(pathToFileURL(path.join(root, "assets", "vendor", "chess.js-1.0.0.mjs")).href);
-  const game = new Chess(row[1]);
+  const game = new Chess(row.fen);
   const legalMoves = game.moves({ verbose: true });
   const toUci = (move) => `${move.from}${move.to}${move.promotion || ""}`.toLowerCase();
   const winningMove = legalMoves.find((move) => toUci(move) === solution[0]);
@@ -41,10 +41,14 @@ async function loadSeedFixture() {
   assert(game.isCheckmate(), "reviewed Daily solution must still reach checkmate");
 
   return {
-    fen: row[1],
+    fen: row.fen,
     solution,
     wrongMove: toUci(wrongMove),
-    terminalFen: game.fen()
+    terminalFen: game.fen(),
+    difficulty: row.difficulty,
+    prompt: row.prompt,
+    theme: row.theme,
+    rewardXp: row.rewardXp
   };
 }
 
@@ -60,7 +64,7 @@ function fixtureScript(seed) {
     const makeDaily = ({ assignmentId, revision, attempts, failedAttempts }) => ({
       assignmentId, serverDate: new Date().toISOString().slice(0, 10), fen: seed.fen,
       state: "in_progress", revision, completed: false, attempts, failedAttempts,
-      difficulty: "Beginner", prompt: "Find the forcing finish.", theme: "Mate pattern", rewardXp: 10
+      difficulty: seed.difficulty, prompt: seed.prompt, theme: seed.theme, rewardXp: seed.rewardXp
     });
     const makeProgression = (values) => ({
       xp: values.xp, puzzleAttempts: values.attempts, puzzleCorrect: values.correct,

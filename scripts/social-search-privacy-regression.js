@@ -21,7 +21,7 @@ function section(text, start, end) {
 
 // Canonical installs and the forward migration must both enforce owner-only raw reads.
 for (const [name, sql] of [["auth.sql", authSql], ["forward migration", migration]]) {
-  assert.match(sql, /revoke select on public\.profiles from anon, authenticated;/i, `${name} revokes raw profile reads`);
+  assert.match(sql, /revoke (?:all(?: privileges)? on table public\.profiles from public, anon(?:, authenticated)?|select on public\.profiles from anon, authenticated);/i, `${name} revokes raw profile reads`);
   assert.match(sql, /grant select on public\.profiles to authenticated;/i, `${name} preserves authenticated owner reads`);
   assert.match(sql, /create policy "profile owner read"[\s\S]*?using \(auth\.uid\(\) = id\);/i, `${name} has an owner-only SELECT policy`);
   assert.doesNotMatch(sql, /create policy "public profile lookup"[\s\S]*?using \(true\)/i, `${name} does not restore public raw reads`);

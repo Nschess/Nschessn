@@ -45,6 +45,25 @@ function getAuthRedirectOrigins() {
   return origins.length ? origins : ["https://nschessn.vercel.app"];
 }
 
+const publicBackendCapabilityNames = new Set([
+  "username-availability",
+  "social",
+  "daily-puzzle",
+  "lessons",
+  "progression"
+]);
+
+function getPublicBackendCapabilities() {
+  // This is a public UX contract, not an authorization boundary. Database
+  // grants and RLS remain authoritative. An unset or misspelled capability
+  // fails closed, so an unrehearsed RPC cannot be called by the release UI.
+  const configured = String(process.env.NSCHESS_RELEASE_BACKEND_CAPABILITIES || "")
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter((value) => publicBackendCapabilityNames.has(value));
+  return [...new Set(configured)];
+}
+
 function getSupabaseServiceRoleKey() {
   const serviceRoleKey = String(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
   if (serviceRoleKey) return serviceRoleKey;
@@ -79,4 +98,4 @@ async function supabaseRequest(path, options = {}) {
   return payload;
 }
 
-module.exports = { getSupabaseConfig, getAuthRedirectOrigins, getSupabaseServiceRoleKey, supabaseRequest };
+module.exports = { getSupabaseConfig, getAuthRedirectOrigins, getPublicBackendCapabilities, getSupabaseServiceRoleKey, supabaseRequest };

@@ -32027,6 +32027,39 @@
       let supabaseLibraryPromise = null;
       let socialPresenceOwnChannel = null;
       let socialPresenceSubscriptions = new Map();
+      const knownReleaseCapabilities = new Set([
+        "username-availability",
+        "social",
+        "daily-puzzle",
+        "lessons",
+        "progression"
+      ]);
+      const rpcCapabilityByName = Object.freeze({
+        username_exists: "username-availability",
+        get_public_player_profile_by_key: "social",
+        send_friend_request_by_key: "social",
+        remove_friend_by_key: "social",
+        block_user_by_key: "social",
+        unblock_user_by_key: "social",
+        get_or_create_conversation_by_key: "social",
+        get_active_friend_game_by_key: "social",
+        create_game_challenge_by_key: "social",
+        submit_user_report_by_key: "social",
+        get_daily_puzzle: "daily-puzzle",
+        submit_daily_puzzle_move: "daily-puzzle",
+        get_lesson_task: "lessons",
+        submit_lesson_task_move: "lessons",
+        submit_lesson_task_choice: "lessons",
+        get_player_progression: "progression",
+        settle_player_progression: "progression"
+      });
+      const releaseCapabilityMessages = Object.freeze({
+        "username-availability": "Chess-name availability is not ready on this deployment. Please try again after the release check is complete.",
+        social: "Player connections are not ready on this deployment. Quick Match remains available.",
+        "daily-puzzle": "Today's verified puzzle is not ready on this deployment.",
+        lessons: "Server-verified lessons are not ready on this deployment.",
+        progression: "Verified progress is not ready on this deployment."
+      });
       // Auth callbacks can outlive the sign-out request that superseded them
       // (notably INITIAL_SESSION/profile hydration).  Every auth transition
       // gets a generation so stale account resolution can never re-authenticate
@@ -32145,7 +32178,12 @@
                 error.code = payload.code || (!authRedirectOrigins.length ? "AUTH_REDIRECT_ORIGINS_UNAVAILABLE" : "SUPABASE_NOT_CONFIGURED");
                 throw error;
               }
-              return { ...payload, authRedirectOrigins };
+              const backendCapabilities = Array.isArray(payload.backendCapabilities)
+                ? [...new Set(payload.backendCapabilities
+                  .map((value) => String(value || "").trim().toLowerCase())
+                  .filter((value) => knownReleaseCapabilities.has(value)))]
+                : [];
+              return { ...payload, authRedirectOrigins, backendCapabilities };
             })
             .catch((error) => {
               configPromise = null;
@@ -32153,6 +32191,16 @@
             });
         }
         return configPromise;
+      };
+
+      const assertReleaseCapability = async (capability) => {
+        if (!capability) return;
+        const config = await getConfig();
+        if (config.backendCapabilities.includes(capability)) return;
+        const capabilityError = new Error(releaseCapabilityMessages[capability] || "This feature is not ready on this deployment.");
+        capabilityError.code = "BACKEND_FEATURE_UNAVAILABLE";
+        capabilityError.capability = capability;
+        throw capabilityError;
       };
 
       const loadSupabaseLibrary = () => {
@@ -32298,6 +32346,7 @@
       };
 
       const callFriendRpc = async (name, args = {}) => {
+        await assertReleaseCapability(rpcCapabilityByName[name]);
         const supabase = await getSupabaseClient();
         // getUser() validates the current authenticated identity with
         // Supabase.  A Friends/profile cache is not authoritative for Store,
@@ -32364,20 +32413,10 @@
           const rows = await request("rest/v1", `leaderboard_entries?select=public_id,username,country_flag,title,puzzle_rating,game_rating,achievements,statistics,updated_at&order=updated_at.desc,public_id.asc&limit=${limit}`, { cache: "no-store" });
           return { entries: (Array.isArray(rows) ? rows : []).map(toLeaderboardEntry).filter((entry) => entry.publicId && entry.username) };
         } catch (leaderboardError) {
-          authDebug("Leaderboard table unavailable; using shared profile recovery", { message: leaderboardError?.message || "unknown" });
-          let rows;
-          try {
-            rows = await request("rest/v1", `profiles?select=public_id,username,avatar,country_flag,title,rating,wins,losses,draws,updated_at&order=updated_at.desc,public_id.asc&limit=${limit}`, { cache: "no-store" });
-          } catch (profileError) {
-            try {
-              rows = await request("rest/v1", `profiles?select=public_id,username,avatar,title,rating,wins,losses,draws,updated_at&order=updated_at.desc,public_id.asc&limit=${limit}`, { cache: "no-store" });
-            } catch (legacyProfileError) {
-              const error = new Error(`Shared leaderboard and profile recovery failed: ${legacyProfileError?.message || profileError?.message || leaderboardError?.message || "unknown error"}`);
-              error.code = legacyProfileError?.code || profileError?.code || leaderboardError?.code || "LEADERBOARD_REQUEST_FAILED";
-              throw error;
-            }
-          }
-          return { entries: (Array.isArray(rows) ? rows : []).map(toLeaderboardEntry).filter((entry) => entry.publicId && entry.username) };
+          authDebug("Sanitized leaderboard read model unavailable; raw profile fallback is disabled", { message: leaderboardError?.message || "unknown" });
+          const error = new Error("The shared leaderboard is temporarily unavailable. Please try again shortly.");
+          error.code = leaderboardError?.code || "LEADERBOARD_REQUEST_FAILED";
+          throw error;
         }
       };
 
@@ -32766,12 +32805,15 @@
         },
         usernameExists: async (username) => {
           try {
+            await assertReleaseCapability("username-availability");
             const supabase = await getSupabaseClient();
             const { data, error } = await supabase.rpc("username_exists", { p_username: String(username || "") });
             if (error) throw error;
             return Boolean(data);
           } catch {
-            return false;
+            // A failed server check is unknown, never evidence that a name is
+            // available. Registration validation presents a retryable error.
+            return null;
           }
         },
         emailExists: async () => false,
@@ -33678,8 +33720,13 @@
 
       if (!/^[a-zA-Z0-9_-]{3,20}$/.test(username)) {
         errors.username = "Use 3-20 letters, numbers, underscore, or dash.";
-      } else if (provider?.usernameExists ? await provider.usernameExists(username) : localUsernameTaken) {
-        errors.username = "That chess name is already taken.";
+      } else {
+        const usernameAvailability = provider?.usernameExists ? await provider.usernameExists(username) : localUsernameTaken;
+        if (usernameAvailability === null) {
+          errors.username = "Chess-name availability is temporarily unavailable. Please try again shortly.";
+        } else if (usernameAvailability) {
+          errors.username = "That chess name is already taken.";
+        }
       }
 
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {

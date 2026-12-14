@@ -52,6 +52,15 @@ if (!/function resetApplicationAccountState\(/.test(app)
 }
 if (/migrateLegacyWorkspaceForAccount/.test(app)) throw new Error("Legacy email-based workspace migration can leak one account into another and must remain retired.");
 if (!/const saved = Array\.isArray\(rows\) \? rows\[0\] : null;[\s\S]{0,180}cachedAccount = \{/.test(app)) throw new Error("Profile writes must not repopulate cached identity after a stale auth generation.");
+const usernameRpcStart = app.indexOf("usernameExists: async (username) => {");
+const usernameRpcEnd = app.indexOf("emailExists:", usernameRpcStart);
+const usernameRpc = usernameRpcStart >= 0 && usernameRpcEnd > usernameRpcStart
+  ? app.slice(usernameRpcStart, usernameRpcEnd)
+  : "";
+if (!/const usernameAvailability = provider\?\.usernameExists \? await provider\.usernameExists\(username\) : localUsernameTaken;[\s\S]{0,260}usernameAvailability === null[\s\S]{0,200}Chess-name availability is temporarily unavailable/.test(app)
+  || !/catch\s*\{[\s\S]{0,220}return null;/.test(usernameRpc)) {
+  throw new Error("A failed authoritative username check must fail closed instead of claiming that a name is available.");
+}
 if (!/id="authPanelLogout"/.test(html) || !/id="authPanelLogoutAll"/.test(html)) throw new Error("Logout controls are missing from the authenticated account panel.");
 const retiredProvider = ["face", "book"].join("");
 const retiredSelectors = ["auth", retiredProvider, "Login"].join("");

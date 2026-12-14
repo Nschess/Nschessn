@@ -16,12 +16,14 @@ const baseline = "3e32133ab689cb10b45f0a2c5666ba68ae260abc";
 const migration19Path = path.join(root, "supabase", "migrations", "20260919_canonical_player_progression.sql");
 const migration20Path = path.join(root, "supabase", "migrations", "20260920_competitive_xp_ledger_chunking.sql");
 const migration21Path = path.join(root, "supabase", "migrations", "20260921_daily_puzzle_trust_boundary.sql");
+const migrationFixtureSafetyPath = path.join(root, "supabase", "migrations", "20261021_daily_puzzle_disable_development_seed.sql");
 const migration21GrantCorrectionPath = path.join(root, "supabase", "migrations", "20260921_daily_puzzle_trust_boundary_anon_execute_correction.sql");
 const migration22PublicRpcGrantCorrectionPath = path.join(root, "supabase", "migrations", "20260923_daily_puzzle_public_rpc_anon_execute_correction.sql");
 const migration24ProgressionGrantCorrectionPath = path.join(root, "supabase", "migrations", "20260924_daily_puzzle_progression_settlement_anon_execute_correction.sql");
 const migration19 = fs.readFileSync(migration19Path, "utf8");
 const migration20 = fs.readFileSync(migration20Path, "utf8");
 const migration21 = fs.readFileSync(migration21Path, "utf8");
+const migrationFixtureSafety = fs.readFileSync(migrationFixtureSafetyPath, "utf8");
 const migration21GrantCorrection = fs.readFileSync(migration21GrantCorrectionPath, "utf8");
 const migration22PublicRpcGrantCorrection = fs.readFileSync(migration22PublicRpcGrantCorrectionPath, "utf8");
 const migration24ProgressionGrantCorrection = fs.readFileSync(migration24ProgressionGrantCorrectionPath, "utf8");
@@ -66,18 +68,6 @@ function catalogLessonIds(sql) {
   return [...sql.slice(start, end).matchAll(/\('([^']+)'\)/g)].map((match) => match[1]).sort();
 }
 
-function seededPuzzles(sql) {
-  const start = sql.indexOf("insert into private.daily_puzzle_catalog");
-  const end = sql.indexOf("on conflict (catalog_key) do nothing;", start);
-  if (start < 0 || end < start) return [];
-  const values = sql.slice(start, end);
-  return [...values.matchAll(/\('([^']+)', '([^']+)', array\[([^\]]+)\], '([^']+)', (\d+),/g)].map((match) => ({
-    key: match[1],
-    fen: match[2],
-    solution: [...match[3].matchAll(/'([^']+)'/g)].map((entry) => entry[1])
-  }));
-}
-
 function settleLessonModel({ allowed, events, eventKey, activityId, clientXp }) {
   if (!allowed.has(activityId)) throw new Error("Unsupported lesson activity");
   if (events.some((event) => event.eventKey === eventKey || event.activityId === activityId)) {
@@ -96,8 +86,30 @@ function issueAssignment(store, userId, serverDate) {
 
 async function validateSeedFixtures() {
   const { Chess } = await import(pathToFileURL(path.join(root, "assets", "vendor", "chess.js-1.0.0.mjs")).href);
-  const fixtures = seededPuzzles(migration21);
-  check("all three server-owned Daily seed fixtures are present", fixtures.length === 3);
+  const fixtures = JSON.parse(fs.readFileSync(path.join(root, "scripts", "fixtures", "daily-puzzle-development.json"), "utf8"));
+  const fixtureKeys = ["dailydevA4k9Q2mX7pL", "dailydevB8rT1vN6cWq", "dailydevC3yH7sP5dKe"];
+  const updateStart = migrationFixtureSafety.toLowerCase().indexOf("update private.daily_puzzle_catalog");
+  const updateBlock = updateStart >= 0 ? migrationFixtureSafety.slice(updateStart) : "";
+  check("three deterministic Daily test fixtures are source-controlled separately", fixtures.length === 3
+    && fixtureKeys.every((key) => fixtures.some((fixture) => fixture.key === key))
+    && fixtures.every((fixture) => migration21.includes(fixture.key)
+      && migration21.includes(fixture.fen)
+      && fixture.solution.every((move) => migration21.includes(`'${move}'`))));
+  check("forward migration disables only exact legacy fixture records and keeps them stored", /set\s+enabled\s*=\s*false/i.test(migrationFixtureSafety)
+    && /raise exception[\s\S]*manual review required/i.test(migrationFixtureSafety)
+    && fixtures.every((fixture) => migrationFixtureSafety.includes(fixture.key)
+      && migrationFixtureSafety.includes(fixture.fen)
+      && fixture.solution.every((move) => migrationFixtureSafety.includes(`'${move}'`))
+      && migrationFixtureSafety.includes(fixture.prompt)
+      && migrationFixtureSafety.includes(fixture.theme))
+    && !/\bdelete\s+from\b|\bdrop\s+table\b|\bdrop\s+schema\b|\btruncate\b/i.test(migrationFixtureSafety)
+    && !/set\s+(?!enabled\s*=)[a-z_]+\s*=/i.test(migrationFixtureSafety));
+  check("fixture update WHERE clause matches each complete reserved puzzle identity", /where\s+catalog\.enabled\s+and\s*\(/i.test(updateBlock)
+    && fixtures.every((fixture) => updateBlock.includes(fixture.key)
+      && updateBlock.includes(fixture.fen)
+      && fixture.solution.every((move) => updateBlock.includes(`'${move}'`))
+      && updateBlock.includes(fixture.prompt)
+      && updateBlock.includes(fixture.theme)));
   for (const fixture of fixtures) {
     try {
       const game = new Chess(fixture.fen);

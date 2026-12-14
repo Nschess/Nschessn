@@ -1,0 +1,29 @@
+[
+  {
+    "key": "dailydevA4k9Q2mX7pL",
+    "fen": "7k/5Q2/7K/8/8/8/8/8 w - - 0 1",
+    "solution": ["f7g7"],
+    "difficulty": "Beginner",
+    "rewardXp": 10,
+    "prompt": "Find the forcing finish.",
+    "theme": "Mate pattern"
+  },
+  {
+    "key": "dailydevB8rT1vN6cWq",
+    "fen": "6k1/8/5QK1/8/8/8/8/8 w - - 0 1",
+    "solution": ["f6g7"],
+    "difficulty": "Intermediate",
+    "rewardXp": 16,
+    "prompt": "Calculate the final move.",
+    "theme": "King safety"
+  },
+  {
+    "key": "dailydevC3yH7sP5dKe",
+    "fen": "8/8/8/8/8/7k/5q2/7K b - - 0 1",
+    "solution": ["f2h2"],
+    "difficulty": "Advanced",
+    "rewardXp": 22,
+    "prompt": "Find the decisive check.",
+    "theme": "Back-rank net"
+  }
+]

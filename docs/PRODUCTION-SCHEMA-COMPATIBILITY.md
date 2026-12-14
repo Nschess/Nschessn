@@ -1,12 +1,12 @@
-# Production schema compatibility manifest (current local release candidate)
+# Production schema compatibility manifest (RC7 security release candidate)
 
-This is a static contract inventory derived from the committed base SQL and migration files through `20261004`. It is not evidence that production has these objects or that migrations were applied in this order. No production database was accessed. Obtain and compare a read-only production catalog export before approval.
+This is a static contract inventory derived from the base SQL and migration files through `20261024`. It is not evidence that production has these objects or that migrations were applied in this order. No production database was accessed. Obtain and compare a read-only production catalog export before approval.
 
 ## Bootstrap SQL and ordered migration inventory
 
 Bootstrap SQL is outside `supabase/migrations` and therefore is not represented by the timestamp history. The application historically documents `supabase/auth.sql` followed by `supabase/leaderboard.sql`; `supabase/friends.sql` follows auth; `supabase/moderation.sql` follows friends; `supabase/tournaments.sql` is required only when enabling tournaments. Confirm the exact production installation state before assuming any base object exists.
 
-The current release candidate tracks the following migrations, including the Phase 5 P0 multiplayer and social/privacy updates and the progression ACL correction.
+The current release candidate tracks the following migrations, including the Phase 5 P0 multiplayer and social/privacy updates, progression ACL correction, forward-only Daily Puzzle fixture retirement, and RC7.10 profile/RPC containment candidates.
 
 | File(s) | Required purpose / dependencies to verify |
 | --- | --- |
@@ -33,6 +33,7 @@ The current release candidate tracks the following migrations, including the Pha
 | `20260912_multiplayer_fen_en_passant_contract.sql` | Chess FEN/en-passant contract used by server move verifier; requires chess helpers from security hardening. |
 | `20260914_phase5_p0_multiplayer_integrity.sql` | Corrects castling rights, promotion validation, pre-move-two abort, and mandatory terminal settlement; requires the 20260912 FEN contract. |
 | `20260914_phase5_p0_social_search_privacy.sql` | Owner-only raw profile reads, allowlisted key-based social RPCs, and privacy-safe search; requires social privacy/presence functions and profile/friend schema. |
+| `20260915_phase5_p0_castling_square_type_fix.sql` | Recovered historical correction to castling transit-square arithmetic in `ns_chess_apply_move(text,text)`. Its function, ACL, and transaction statements were recovered from read-only E2E migration-ledger evidence and parity-checked against the preceding multiplayer function, with the required integer cast. Do not infer it is unapplied; verify both the migration row and function body before applying on any existing installation. |
 | `20260919_canonical_player_progression.sql` | User-scoped progression snapshot/event ledger, authenticated snapshot/settlement RPC, competitive XP observer/trigger. |
 | `20260920_competitive_xp_ledger_chunking.sql` | Forward correction to keep competitive observer ledger rows bounded and exact/idempotent. |
 | `20260921_daily_puzzle_trust_boundary.sql` | Private Daily catalog/assignment and lesson reward identity catalog, RLS/revokes, authenticated assignment RPC; requires canonical progression. |
@@ -49,6 +50,13 @@ The current release candidate tracks the following migrations, including the Pha
 | `20261001_interactive_lesson_wave_expansion.sql` | Additional task/capability wave; must match client supported catalog and verifier contracts. |
 | `20261002_interactive_lesson_choice_verifier.sql` | Choice-task verifier/RPC and final capability/catalog rules; requires prior task foundation, waves and capability guard. |
 | `20261004_progression_snapshot_anon_execute_correction.sql` | Removes a stale direct anon EXECUTE grant from `get_player_progression()` and keeps it authenticated-only; requires canonical progression. |
+| `20261021_daily_puzzle_disable_development_seed.sql` | Disables only the three exact legacy development puzzle rows after checking their full puzzle identity; retains catalog rows and assignments; aborts if a fixture key has different content. Requires the Daily catalog from the 20260921 migration. |
+| `20261022_rc77_profile_and_rpc_security_forward.sql` | Replays the reviewed 20260914 key-based social/privacy contract under a unique version, clears raw profile table and column ACLs for browser roles, restores owner-only reads and limited profile updates, and revokes reviewed unnecessary anon RPC grants. Fails before changes if expected schema, routine signatures, or profile-policy inventory differ. Requires the verified social, multiplayer, and progression schema. |
+| `20261023_rc710_public_rpc_privilege_boundary.sql` | Forward-only privileged-RPC ACL correction. It removes global `PUBLIC` default EXECUTE for future `postgres` functions and direct browser grants in `public`, preserving only reviewed authenticated client RPCs. Requires the authoritative game finalizer and reviewed `postgres`-owned SECURITY DEFINER inventory; use only after a disposable rehearsal and DBA approval. |
+| `20261023053227_rc710_p0_profile_isolation.sql` | Narrow P0 profile containment independent of the broader RC7.7 social replay. It removes raw anonymous/cross-account profile access, preserves authenticated owner profile access and the reviewed legacy sanitized profile RPC, and aborts if the deployed profile relation, policies, roles, columns, or routine identity differ. |
+| `20261024_release_signup_username_availability.sql` | Narrow release-signup repair. After the P0 profile containment postflight, it creates only the bounded `username_exists(text)` boolean RPC, exposes it to anon/authenticated callers, and aborts on unknown schema, ACL, policy, or pre-existing-function state. |
+
+The `20260921_daily_puzzle_trust_boundary.sql` migration is preserved as historical source because it may already exist in deployed migration history. Its three legacy fixtures are retired by the new `20261021` forward migration. Deterministic local tests read `scripts/fixtures/daily-puzzle-development.json` instead of treating the migration as a live test-data source. Apply the complete, DBA-approved migration plan before exposing the app; the latest correction cannot establish that an earlier partial migration sequence is safe.
 
 ### Migration ordering and history risk
 
@@ -103,22 +111,28 @@ This is the deterministic *proposed manual order* for a sanitized clean install 
 | 21 | `20260912_multiplayer_fen_en_passant_contract.sql` | Requires chess helpers from 20260819 hardening. |
 | 22 | `20260914_phase5_p0_multiplayer_integrity.sql` | Requires the 20260912 FEN contract and server challenge functions. |
 | 23 | `20260914_phase5_p0_social_search_privacy.sql` | Requires the social privacy/presence foundation; includes the shared friends-only online-status rule. |
-| 24 | `20260919_canonical_player_progression.sql` | Requires auth/profile/friends/tournament base. |
-| 25 | `20260920_competitive_xp_ledger_chunking.sql` | Requires the canonical progression observer/ledger. |
-| 26 | `20260921_daily_puzzle_trust_boundary.sql` | Requires canonical progression and private schema support. |
-| 27 | `20260921_daily_puzzle_trust_boundary_anon_execute_correction.sql` | Must follow creation of `get_daily_puzzle()`. |
-| 28 | `20260922_daily_puzzle_server_verifier.sql` | Requires 20260921 assignment/catalog + chess apply-move helper. |
-| 29 | `20260923_daily_puzzle_public_rpc_anon_execute_correction.sql` | Must follow both public Daily RPC definitions. |
-| 30 | `20260924_daily_puzzle_progression_settlement_anon_execute_correction.sql` | Must follow progression settlement definition. |
-| 31 | `20260925_interactive_lesson_task_foundation.sql` | Requires lesson identity catalog and canonical progression. |
-| 32 | `20260926_interactive_lesson_capabilities_pawn.sql` | Requires lesson task foundation. |
-| 33 | `20260927_block_generic_verified_lesson_settlement.sql` | Requires capability/verified task state. |
-| 34 | `20260928_lesson_capability_task_fk.sql` | Requires task catalog and capability table. |
-| 35 | `20260929_interactive_lesson_wave_opening.sql` | Requires FK/capability foundation. |
-| 36 | `20260930_lesson_task_capability_enable_guard.sql` | Requires capability/task tables and existing rows compatible with trigger. |
-| 37 | `20261001_interactive_lesson_wave_expansion.sql` | Requires all prior verified lesson waves and guard. |
-| 38 | `20261002_interactive_lesson_choice_verifier.sql` | Requires verified lesson base and capability catalog. |
-| 39 | `20261004_progression_snapshot_anon_execute_correction.sql` | Requires `get_player_progression()` from the canonical progression migration. |
+| 24 | `20260915_phase5_p0_castling_square_type_fix.sql` | Requires the prior multiplayer integrity function; verify the migration row and live function body before treating it as pending. |
+| 25 | `20260919_canonical_player_progression.sql` | Requires auth/profile/friends/tournament base. |
+| 26 | `20260920_competitive_xp_ledger_chunking.sql` | Requires the canonical progression observer/ledger. |
+| 27 | `20260921_daily_puzzle_trust_boundary.sql` | Requires canonical progression and private schema support. |
+| 28 | `20260921_daily_puzzle_trust_boundary_anon_execute_correction.sql` | Must follow creation of `get_daily_puzzle()`. |
+| 29 | `20260922_daily_puzzle_server_verifier.sql` | Requires 20260921 assignment/catalog + chess apply-move helper. |
+| 30 | `20260923_daily_puzzle_public_rpc_anon_execute_correction.sql` | Must follow both public Daily RPC definitions. |
+| 31 | `20260924_daily_puzzle_progression_settlement_anon_execute_correction.sql` | Must follow progression settlement definition. |
+| 32 | `20260925_interactive_lesson_task_foundation.sql` | Requires lesson identity catalog and canonical progression. |
+| 33 | `20260926_interactive_lesson_capabilities_pawn.sql` | Requires lesson task foundation. |
+| 34 | `20260927_block_generic_verified_lesson_settlement.sql` | Requires capability/verified task state. |
+| 35 | `20260928_lesson_capability_task_fk.sql` | Requires task catalog and capability table. |
+| 36 | `20260929_interactive_lesson_wave_opening.sql` | Requires FK/capability foundation. |
+| 37 | `20260930_lesson_task_capability_enable_guard.sql` | Requires capability/task tables and existing rows compatible with trigger. |
+| 38 | `20261001_interactive_lesson_wave_expansion.sql` | Requires all prior verified lesson waves and guard. |
+| 39 | `20261002_interactive_lesson_choice_verifier.sql` | Requires verified lesson base and capability catalog. |
+| 40 | `20261004_progression_snapshot_anon_execute_correction.sql` | Requires `get_player_progression()` from the canonical progression migration. |
+| 41 | `20261021_daily_puzzle_disable_development_seed.sql` | Requires the Daily Puzzle catalog; confirms the three legacy fixture keys still have their reviewed content, disables only those fixture rows, and preserves assignments. |
+| 42 | `20261022_rc77_profile_and_rpc_security_forward.sql` | Requires verified social, multiplayer, and progression objects; checks dependencies and the profile policy inventory before applying the forward-only privacy and RPC contract. |
+| 43 | `20261023_rc710_public_rpc_privilege_boundary.sql` | Requires a reviewed `postgres` SECURITY DEFINER/function ACL inventory and authoritative game finalizer; must pass a disposable database rehearsal because it changes future default EXECUTE behavior. |
+| 44 | `20261023053227_rc710_p0_profile_isolation.sql` | Narrow independent P0 profile containment; requires the exact reviewed profile relation, owner-aware legacy profile RPC, policy baseline, roles, and update-column contract. |
+| 45 | `20261024_release_signup_username_availability.sql` | After the P0 containment postflight, creates the bounded signup availability RPC only; it returns no profile record and does not modify or delete user data. |
 
 ### Duplicate-version reconciliation rule
 

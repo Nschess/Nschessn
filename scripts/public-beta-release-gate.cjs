@@ -341,6 +341,20 @@ try {
       && /playwright install --with-deps chromium/.test(verifyWorkflow);
     const recoveryPackageScript = packageJson.scripts?.["test:supabase-logical-recovery"] === "node scripts/supabase-logical-recovery-regression.cjs";
     const ciRecoveryRegression = recoveryPackageScript && /npm run test:supabase-logical-recovery/.test(verifyWorkflow);
+    const p0SecurityPackageScripts = packageJson.scripts?.["test:security-rc77"] === "node scripts/rc77-security-regression.js"
+      && packageJson.scripts?.["test:security-rc710-rpc-acl"] === "node scripts/rc710-rpc-acl-regression.cjs"
+      && packageJson.scripts?.["test:security-rc710-profile-isolation"] === "node scripts/rc710-profile-isolation-regression.cjs";
+    const ciP0SecurityRegression = p0SecurityPackageScripts
+      && /npm run test:security-rc77\s*&&\s*npm run test:security-rc710-rpc-acl\s*&&\s*npm run test:security-rc710-profile-isolation/.test(verifyWorkflow);
+    const backendCapabilityPackageScript = packageJson.scripts?.["test:backend-capabilities"] === "node scripts/backend-capability-regression.cjs";
+    const backendCapabilityBrowserPackageScript = packageJson.scripts?.["test:backend-capabilities-browser"] === "node scripts/backend-capability-browser-regression.cjs";
+    const ciBackendCapabilityRegression = backendCapabilityPackageScript && backendCapabilityBrowserPackageScript
+      && /npm run test:backend-capabilities/.test(verifyWorkflow)
+      && /npm run test:backend-capabilities-browser/.test(verifyWorkflow)
+      && /playwright install --with-deps chromium/.test(verifyWorkflow);
+    const signupMigrationPackageScript = packageJson.scripts?.["test:release-signup-migration"] === "node scripts/release-signup-migration-regression.cjs";
+    const ciSignupMigrationRegression = signupMigrationPackageScript
+      && /npm run test:release-signup-migration/.test(verifyWorkflow);
     const learningSecurityFiles = [
       "scripts/daily-puzzle-security-regression.js",
       "scripts/daily-puzzle-verifier-regression.js",
@@ -415,8 +429,8 @@ try {
     const offlineCiContracts = ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression
       && ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression
       && ciFullscreenRegression && ciAccessibilityRegression && ciTrainingHubBrowser && ciDailyPuzzleFixtureBrowser
-      && ciRecoveryRegression && ciLearningSecurity && ciDailyLoopRegression && ciSiteBuildAssets;
-    record(ciNode24 && offlineCiContracts && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; safety/social/progression/multiplayer=" + (ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression) + "; Admin/API/logout/fullscreen=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; accessible names/touch/no uncaught page errors=" + ciAccessibilityRegression + "; credential-free Training Hub/no uncaught page errors=" + ciTrainingHubBrowser + "; credential-free Daily Puzzle rejection/completion/account isolation/no uncaught page errors=" + ciDailyPuzzleFixtureBrowser + "; recovery safety=" + ciRecoveryRegression + "; Daily Puzzle/lesson security=" + ciLearningSecurity + "; adaptive Daily Training Hub=" + ciDailyLoopRegression + "; site/build/assets=" + ciSiteBuildAssets + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
+      && ciRecoveryRegression && ciP0SecurityRegression && ciBackendCapabilityRegression && ciSignupMigrationRegression && ciLearningSecurity && ciDailyLoopRegression && ciSiteBuildAssets;
+    record(ciNode24 && offlineCiContracts && avoidsDuplicateFixturePreflight ? "PASS" : "BLOCKED", "CI release contracts", "Node 24=" + ciNode24 + "; safety/social/progression/multiplayer=" + (ciSafetyRegression && ciSocialProgression && ciMultiplayerRegression) + "; P0 profile/RPC containment=" + ciP0SecurityRegression + "; unrehearsed backend RPCs fail closed=" + ciBackendCapabilityRegression + "; containment-gated signup repair=" + ciSignupMigrationRegression + "; Admin/API/logout/fullscreen=" + (ciAdminRegression && ciAdminBrowserRegression && ciApiRegression && ciLogoutRegression && ciFullscreenRegression) + "; accessible names/touch/no uncaught page errors=" + ciAccessibilityRegression + "; credential-free Training Hub/no uncaught page errors=" + ciTrainingHubBrowser + "; credential-free Daily Puzzle rejection/completion/account isolation/no uncaught page errors=" + ciDailyPuzzleFixtureBrowser + "; recovery safety=" + ciRecoveryRegression + "; Daily Puzzle/lesson security=" + ciLearningSecurity + "; adaptive Daily Training Hub=" + ciDailyLoopRegression + "; site/build/assets=" + ciSiteBuildAssets + "; live job reuses its one guarded preflight=" + avoidsDuplicateFixturePreflight);
 
     const helper = fs.readFileSync(path.join(apiRoot, "_supabase.js"), "utf8");
     const authConfig = fs.readFileSync(path.join(apiRoot, "auth-config.js"), "utf8");
@@ -445,8 +459,8 @@ try {
       if (version) versionGroups.set(version, [...(versionGroups.get(version) || []), name]);
     }
     const duplicates = [...versionGroups.entries()].filter(([, files]) => files.length > 1).map(([version, files]) => `${version} (${files.length})`);
-    const reachesLatest = migrations.some((name) => name.startsWith("20261004_"));
-    record(reachesLatest ? "PASS" : "BLOCKED", "Committed migration inventory", `migration files through 20261004=${reachesLatest}; duplicate prefixes=${duplicates.join(", ") || "none"}; automated CLI apply/history repair is prohibited`);
+    const reachesLatest = migrations.some((name) => name.startsWith("20261024_"));
+    record(reachesLatest ? "PASS" : "BLOCKED", "Committed migration inventory", `migration files through 20261024=${reachesLatest}; duplicate prefixes=${duplicates.join(", ") || "none"}; automated CLI apply/history repair is prohibited`);
     const worktree = run("git", ["status", "--porcelain", "--untracked-files=all"], repo);
     // Prefer the manifest inside the exact source archive. Prepared-candidate
     // mode may fall back to the locally reviewed manifest because it is not

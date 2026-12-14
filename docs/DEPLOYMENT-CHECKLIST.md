@@ -24,6 +24,7 @@
 - [ ] Apply `supabase/migrations/20260914_phase5_p0_multiplayer_integrity.sql` after the 20260912 FEN migration; this preserves opponent castling rights, rejects non-pawn promotion, enforces server-owned early aborts, and atomically settles mandatory terminal positions with their validated termination reason.
 - [ ] Apply `supabase/migrations/20260914_phase5_p0_social_search_privacy.sql` after the social privacy/presence foundation; verify owner-only raw profile access, allowlisted search/profile RPCs, and all three online visibility settings with two staging accounts.
 - [ ] Apply `supabase/migrations/20261004_progression_snapshot_anon_execute_correction.sql` after canonical progression and lesson verifier definitions; verify anon has no effective EXECUTE privilege and authenticated access remains intact.
+- [ ] Apply `supabase/migrations/20261021_daily_puzzle_disable_development_seed.sql` after validating the three reserved fixture keys still match their exact development content. Confirm only those rows have `enabled=false`, no catalog rows or assignments were deleted, and the complete ordered migration set was replayed before exposing the app.
 - [ ] Apply `moderation.sql`, `tournaments.sql` when enabled, then the ordered migrations documented in `README.md`.
 - [ ] Apply the privacy-schema repair before the Activity Feed migration when upgrading a database with the older privacy composite shape.
 - [ ] Apply Quick Match queue migrations in order when Quick Match is enabled.

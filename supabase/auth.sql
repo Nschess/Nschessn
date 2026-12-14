@@ -31,9 +31,10 @@ alter table public.profiles add column if not exists updated_at timestamptz not 
 
 alter table public.profiles enable row level security;
 grant usage on schema public to anon, authenticated;
-revoke select on public.profiles from anon, authenticated;
+-- Start from a closed table ACL even when this bootstrap is rerun after older
+-- broad grants. Public rankings are exposed through leaderboard_entries.
+revoke all privileges on table public.profiles from public, anon, authenticated;
 grant select on public.profiles to authenticated;
-revoke update on public.profiles from authenticated;
 grant update (avatar, country_flag, title, friends, last_login_at, updated_at) on public.profiles to authenticated;
 
 drop policy if exists "public profile lookup" on public.profiles;
@@ -46,7 +47,7 @@ create policy "profile owner update" on public.profiles for update using (auth.u
 create or replace function public.create_profile_for_new_user()
 returns trigger
 language plpgsql
-security definer set search_path = public
+security definer set search_path = pg_catalog
 as $$
 declare
   requested_username text;

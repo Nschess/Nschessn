@@ -22,6 +22,8 @@ jobs:
         run: npm run test:social-search-privacy && npm run test:player-progression
       - name: Offline Supabase recovery safety contracts
         run: npm run test:supabase-logical-recovery
+      - name: P0 profile and RPC containment source contracts
+        run: npm run test:security-rc77 && npm run test:security-rc710-rpc-acl && npm run test:security-rc710-profile-isolation && npm run test:backend-capabilities && npm run test:release-signup-migration
       - name: Daily Puzzle and verified lesson security contracts
         run: npm run test:learning-security
       - name: Adaptive Daily Training Hub contracts
@@ -54,6 +56,8 @@ jobs:
         run: npm run test:training-hub-browser
       - name: Authenticated Daily Puzzle fixture acceptance
         run: npm run test:daily-puzzle-fixture-browser
+      - name: Release backend capability boundary
+        run: npm run test:backend-capabilities-browser
       - name: Public-beta Admin route browser regression
         run: node scripts/public-admin-beta-browser-regression.cjs
       - name: Multiplayer and matchmaking regressions

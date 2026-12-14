@@ -60,7 +60,11 @@ const server = http.createServer((request, response) => {
       url: config.url,
       anonKey: config.anonKey,
       e2eServerInstance: process.env.E2E_SERVER_INSTANCE_ID || "",
-      authRedirectOrigins: [`http://127.0.0.1:${port}`]
+      authRedirectOrigins: [`http://127.0.0.1:${port}`],
+      // The guarded E2E runner is intentionally testing the complete
+      // candidate contract. Production remains fail-closed unless its own
+      // environment enables a rehearsed capability.
+      backendCapabilities: ["username-availability", "social", "daily-puzzle", "lessons", "progression"]
     });
     return;
   }

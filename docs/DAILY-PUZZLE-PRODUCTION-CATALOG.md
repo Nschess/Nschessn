@@ -1,10 +1,15 @@
 # Production Daily Puzzle catalog — draft
 
-Status: candidate content only; **not approved for production activation**. The
-`20260921_daily_puzzle_trust_boundary.sql` seed rows are explicitly development
-/ E2E fixtures (`dailydev…`) and must not remain enabled in a production
-catalog. Do not copy puzzle content from `data/puzzles.json` or a third-party
-collection to fill the production catalog.
+Status: candidate content only; **not approved for production activation**.
+The `20260921_daily_puzzle_trust_boundary.sql` file is retained as historical
+migration source and includes three legacy development/E2E rows (`dailydev…`).
+The forward-only `20261021_daily_puzzle_disable_development_seed.sql` migration
+disables those exact rows after validating their content. It preserves catalog
+rows and assignments and stops new users from receiving those fixtures. The
+deterministic local browser/security tests now read the separate
+`scripts/fixtures/daily-puzzle-development.json` file and do not depend on a
+production seed. Do not copy puzzle content from `data/puzzles.json` or a
+third-party collection to fill the production catalog.
 
 ## Candidate compositions
 
@@ -35,11 +40,20 @@ content owner explicitly approves this catalog under the organization's
 content/rights policy, or supplies a separately documented rights-cleared
 catalog. No third-party source is silently substituted.
 
-The smallest intended data correction, after schema preflight and content
-approval, is forward-only: disable all `dailydev%` catalog rows; refuse to
-proceed if any existing assignment references one; insert the approved
-production catalog idempotently; and verify the final enabled set. Preserve all
-assignment and progression rows. The migration must not rewrite the Daily RPC,
-move verifier, XP amount, assignment state, or progression behavior. If content
-approval is still pending, insert approved candidates disabled (or omit them)
-and leave no development fixture selectable in production.
+The exact forward-only fixture retirement is fail-closed: it updates only the
+`enabled` flag for the three known fixture keys when every identifying puzzle
+field matches; it raises an exception if an operator has repurposed one of
+those keys. It does not delete or update any assignment, progression row, or
+other catalog entry. Existing assignments to a retired fixture remain
+resumable, so this correction stops new fixture assignment but does not revoke
+already-issued assignments. The schema/ledger rehearsal must confirm this
+migration is applied before the app is exposed. The migration does not rewrite
+the Daily RPC, move verifier, XP amount, or assignment behavior.
+
+No production puzzle catalog has been approved. Keep production Daily Puzzle
+unavailable until the content owner approves this catalog under the
+organization's content/rights policy or supplies separately documented,
+rights-cleared content. A future content migration must be forward-only,
+idempotent, and must insert approved entries disabled unless activation is
+explicitly approved. Verify the final enabled set without altering any existing
+production puzzle or assignment.
