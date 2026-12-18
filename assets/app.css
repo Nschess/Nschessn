@@ -8320,6 +8320,21 @@
       box-shadow: 0 0 0 3px rgba(216, 111, 98, 0.14);
     }
 
+    .match-player-online:is(.is-waiting, .is-syncing)::before {
+      background: #ffd36b;
+      box-shadow: 0 0 0 3px rgba(255, 211, 107, 0.14);
+    }
+
+    .match-player-online:is(.is-reconnecting, .is-opponent-disconnected)::before {
+      background: #ff9f6b;
+      box-shadow: 0 0 0 3px rgba(255, 159, 107, 0.14);
+    }
+
+    .match-player-online.is-error::before {
+      background: #ff705c;
+      box-shadow: 0 0 0 3px rgba(255, 112, 92, 0.14);
+    }
+
     @media (max-width: 920px) {
       .match-player-card,
       .ai-player-card {
@@ -21962,6 +21977,10 @@
 
     #play .player-frame-footer .ai-player-move,
     #play .player-frame .match-player-online { color: var(--green); }
+
+    #play .player-frame .match-player-online:is(.is-waiting, .is-syncing) { color: #ffd36b; }
+    #play .player-frame .match-player-online:is(.is-reconnecting, .is-opponent-disconnected) { color: #ffb78b; }
+    #play .player-frame .match-player-online:is(.is-error, .is-offline) { color: #ff8f81; }
 
     /* Centered quick actions: primary play control first, utility controls close by. */
     #play:not(.is-review-mode) .play-bottom-actionbar {
@@ -39066,6 +39085,21 @@ body.name-effects-off .site-header .nav-utilities .player-flex-name.player-ident
 .play-live-status.is-complete .play-live-status-mark {
   background: #8bd5ff;
   box-shadow: 0 0 0 4px rgba(139, 213, 255, .14);
+}
+
+.play-live-status:is(.is-waiting, .is-syncing) .play-live-status-mark {
+  background: #ffd36b;
+  box-shadow: 0 0 0 4px rgba(255, 211, 107, .14);
+}
+
+.play-live-status:is(.is-reconnecting, .is-opponent-disconnected) .play-live-status-mark {
+  background: #ff9f6b;
+  box-shadow: 0 0 0 4px rgba(255, 159, 107, .14);
+}
+
+.play-live-status:is(.is-error, .is-offline) .play-live-status-mark {
+  background: #ff705c;
+  box-shadow: 0 0 0 4px rgba(255, 112, 92, .14);
 }
 
 .play-live-status-copy {

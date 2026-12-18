@@ -18264,7 +18264,14 @@
 
     function setFriendConnectionState(state = "idle", message = "") {
       friendConnectionState = { state, message };
+      // A queued premove is only valid against the position the player saw.
+      // Once the live transport needs an authoritative refresh, discard it
+      // rather than risking an action against a stale board.
+      if (isLiveMatchSyncPending() && coachPremove) {
+        cancelCoachPremove("Premove cleared while the live board reconnects.");
+      }
       renderFriendConnectionStatus();
+      if (coachGame) scheduleCoachPanelUpdate();
     }
 
     function getFriendConnectionStatus(state = friendChallengeState || readFriendChallengeState()) {
@@ -18281,6 +18288,73 @@
       return friendConnectionState.message ? friendConnectionState : {
         state: friendRealtimeReady ? "connected" : "syncing",
         message: friendRealtimeReady ? "Connected" : "Syncing..."
+      };
+    }
+
+    function isLiveMatchSyncPending(state = friendChallengeState || readFriendChallengeState()) {
+      if (!state?.remote || !state.active || state.status !== "active") return false;
+      return ["waiting", "syncing", "reconnecting", "error"].includes(String(friendConnectionState.state || ""));
+    }
+
+    function getLiveMatchConnectionPresentation(state = friendChallengeState || readFriendChallengeState()) {
+      if (!state?.remote || !state.active || state.status !== "active") return null;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return {
+          state: "offline",
+          title: "Offline",
+          detail: "This board stays read-only until a live refresh completes.",
+          blocksInput: true
+        };
+      }
+
+      const transportState = String(friendConnectionState.state || "");
+      if (transportState === "waiting") {
+        return {
+          state: "waiting",
+          title: "Confirming move",
+          detail: "Waiting for the server to confirm your last move.",
+          blocksInput: true
+        };
+      }
+      if (transportState === "reconnecting") {
+        return {
+          state: "reconnecting",
+          title: "Reconnecting",
+          detail: "Refreshing the authoritative board. Moves and premoves wait until it completes.",
+          blocksInput: true
+        };
+      }
+      if (transportState === "syncing") {
+        return {
+          state: "syncing",
+          title: "Syncing live board",
+          detail: "Checking the authoritative position before new moves.",
+          blocksInput: true
+        };
+      }
+      if (transportState === "error") {
+        return {
+          state: "error",
+          title: "Live sync needs attention",
+          detail: "Reconnect before making another move.",
+          blocksInput: true
+        };
+      }
+
+      const status = getFriendConnectionStatus(state);
+      if (status.state === "opponent-disconnected") {
+        return {
+          state: "opponent-disconnected",
+          title: "Opponent disconnected",
+          detail: "The server remains authoritative while their connection recovers.",
+          blocksInput: false
+        };
+      }
+      return {
+        state: status.state === "reconnected" ? "reconnected" : "connected",
+        title: "",
+        detail: "Live connection active · moves sync automatically.",
+        blocksInput: false
       };
     }
 
@@ -19669,14 +19743,19 @@
       const isOnline = navigator.onLine !== false;
       const isGameOver = coachGame && isCoachGameOver();
       const waitingForSetup = !coachSessionActive && !friendChallengeState?.active && !reviewSelfAnalysisState && !reviewRetryState;
+      const liveConnection = getLiveMatchConnectionPresentation();
       const playerStatus = waitingForSetup ? "Choose bot"
         : !isOnline ? "Offline"
         : matchClockExpiredColor ? `${getCoachColorName(matchClockExpiredColor)} flagged`
           : isGameOver ? "Review"
             : coachGame?.turn() === coachPlayerColor && !coachThinking ? "Your move" : "Ready";
       if (online) {
-        online.textContent = playerStatus;
-        online.classList.toggle("is-offline", !isOnline);
+        online.textContent = liveConnection?.title || (liveConnection ? `${playerStatus} · Live` : playerStatus);
+        online.classList.toggle("is-offline", !isOnline || liveConnection?.state === "offline");
+        ["waiting", "syncing", "reconnecting", "error", "opponent-disconnected"].forEach((state) => {
+          online.classList.toggle(`is-${state}`, liveConnection?.state === state);
+        });
+        online.dataset.connectionState = liveConnection?.state || "";
       }
       if (frameStatus) frameStatus.textContent = playerStatus;
     }
@@ -23808,7 +23887,8 @@
       const liveStatusDetail = document.getElementById("playLiveStatusDetail");
       if (liveStatus && liveStatusTitle && liveStatusDetail) {
         const yourTurn = !waitingForSetup && !gameFinished && !coachThinking && coachGame.turn() === coachPlayerColor;
-        const statusTitle = waitingForSetup
+        const liveConnection = getLiveMatchConnectionPresentation();
+        const defaultStatusTitle = waitingForSetup
           ? "Ready to play"
           : gameFinished
             ? statusBadge.textContent || "Game complete"
@@ -23817,9 +23897,14 @@
               : yourTurn
                 ? "Your turn"
                 : `${turn} to move`;
+        const statusTitle = !waitingForSetup && !gameFinished && liveConnection?.title
+          ? liveConnection.title
+          : defaultStatusTitle;
         liveStatus.hidden = waitingForSetup;
         liveStatusTitle.textContent = statusTitle;
-        liveStatusDetail.textContent = gameFinished
+        liveStatusDetail.textContent = !waitingForSetup && !gameFinished && liveConnection
+          ? liveConnection.detail
+          : gameFinished
           ? `${statusBadge.textContent || "Game complete"}. Review the game or start another.`
           : coachThinking
             ? coachMessage
@@ -23827,6 +23912,10 @@
         liveStatus.classList.toggle("is-your-turn", yourTurn);
         liveStatus.classList.toggle("is-thinking", Boolean(coachThinking));
         liveStatus.classList.toggle("is-complete", Boolean(gameFinished));
+        ["waiting", "syncing", "reconnecting", "error", "opponent-disconnected", "offline"].forEach((state) => {
+          liveStatus.classList.toggle(`is-${state}`, liveConnection?.state === state);
+        });
+        liveStatus.dataset.connectionState = liveConnection?.state || "";
       }
       coach.textContent = coachMemoryLine(coach.textContent);
       if (gameFinished) playCoachEndSound(isMate, Boolean(terminalOutcome?.result === "draw" || isDrawn));
@@ -25171,6 +25260,15 @@
       if (reviewSelfAnalysisState) return makeReviewSelfAnalysisMove(from, to);
       if (reviewRetryState) return makeReviewRetryMove(from, to);
       if (!coachGame || (!coachSessionActive && !friendChallengeState?.active) || coachDrawAgreed || matchClockExpiredColor || isCoachGameOver()) return false;
+      const liveConnection = getLiveMatchConnectionPresentation();
+      if (liveConnection?.blocksInput) {
+        coachSelected = "";
+        coachLegalMoves = [];
+        coachMessage = liveConnection.detail;
+        scheduleCoachBoardRender();
+        scheduleCoachPanelUpdate();
+        return false;
+      }
       const legalMoves = coachGame.moves({ square: from, verbose: true }).filter((move) => move.to === to);
       if (!legalMoves.length) {
         coachMessage = "Good idea to explore. The rules need one of the highlighted squares here.";
@@ -27233,6 +27331,7 @@
         && friendChallengeState.active
         && friendChallengeState.opponentId
         && !isFriendSpectatorMode(friendChallengeState)
+        && !isLiveMatchSyncPending(friendChallengeState)
         && !document.getElementById("gameReview")?.classList.contains("is-review-page")
       );
     }

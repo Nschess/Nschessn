@@ -1,7 +1,7 @@
 // Bump this name whenever the shipped shell changes. Precache the small local
 // chess rules and Stockfish runtime too, so a fresh install can start guest AI
 // play before the player has opened a game online.
-const CACHE_NAME = "nschess-shell-v192-offline-play-ai";
+const CACHE_NAME = "nschess-shell-v193-live-recovery";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -9,7 +9,7 @@ const APP_SHELL = [
   "./favicon.svg",
   "./assets/app.css?v=review-v220-release-readiness-ux",
   "./assets/auth-redirect-policy.js?v=review-v203-focus-fit-pieces",
-  "./assets/app.js?v=play-multiplayer-truth-v241-release-readiness-ux",
+  "./assets/app.js?v=play-live-recovery-v242-dev",
   "./assets/vendor/chess.js-1.0.0.mjs",
   "./assets/stockfish/stockfish-nnue-16-single.js",
   "./assets/stockfish/stockfish-nnue-16-single.wasm",

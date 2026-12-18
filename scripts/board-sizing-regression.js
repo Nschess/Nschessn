@@ -594,7 +594,7 @@ async function runFreshInstallOfflinePlayContract(browser) {
     await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 15000 });
     const cacheState = await page.evaluate(async () => {
       const names = await caches.keys();
-      const cache = await caches.open("nschess-shell-v192-offline-play-ai");
+      const cache = await caches.open("nschess-shell-v193-live-recovery");
       const paths = [
         "/assets/vendor/chess.js-1.0.0.mjs",
         "/assets/stockfish/stockfish-nnue-16-single.js",
@@ -606,7 +606,7 @@ async function runFreshInstallOfflinePlayContract(browser) {
       })));
       return { names, assets };
     });
-    assert(cacheState.names.includes("nschess-shell-v192-offline-play-ai"),
+    assert(cacheState.names.includes("nschess-shell-v193-live-recovery"),
       `Fresh install did not activate the offline-play shell cache: ${JSON.stringify(cacheState)}`);
     assert(cacheState.assets.every((asset) => asset.cached),
       `Fresh install did not precache every local AI runtime asset: ${JSON.stringify(cacheState.assets)}`);

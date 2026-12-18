@@ -57,7 +57,12 @@ const requiredAppContracts = [
   ["Premove preference hydration", /function applyLearnerPrefs\(prefs\)[\s\S]*?livePremovePreference = prefs\.premove === "on" \? "on" : "off"/],
   ["Premove setting rerenders board", /function preferencesRequireBoardRender\(changedPreferences\)[\s\S]*?key === "premove"/],
   ["Premove human opponent gate", /function isLivePremoveEnabled\(\)[\s\S]*?friendChallengeState\.opponentId/],
+  ["Premove pauses for authoritative resync", /function isLivePremoveEnabled\([\s\S]*?!isLiveMatchSyncPending\(friendChallengeState\)/],
   ["AI fallback premove isolation", /function resetRealtimeContextForAi\(\)[\s\S]*?remote: false/],
+  ["Live resync clears premoves", /function setFriendConnectionState\([\s\S]*?isLiveMatchSyncPending\(\)[\s\S]*?cancelCoachPremove\(/],
+  ["Live connection presentation", /function getLiveMatchConnectionPresentation\([\s\S]*?authoritative board[\s\S]*?blocksInput/],
+  ["Live move input guard", /function makeCoachMove\([\s\S]*?getLiveMatchConnectionPresentation\(\)[\s\S]*?blocksInput/],
+  ["Active match connection status", /function updateCoachPanel\([\s\S]*?getLiveMatchConnectionPresentation\([\s\S]*?liveStatus\.dataset\.connectionState/],
   ["Quick Match human handoff", /async startMatch\(match\)[\s\S]*?applyRemoteFriendChallenge\((?:remote|normalized), true\)/],
   ["Disabled setting cancels queue", /function applySettingsPrefsPatch\([\s\S]*?normalizedPatch\.premove === "off"[\s\S]*?cancelCoachPremove/],
   ["Premove revalidation", /function tryRunCoachPremove\(\)[\s\S]*?moves\(\{ square: queued\.from, verbose: true \}\)/],
@@ -317,9 +322,9 @@ assert.equal((app.match(/window\.addEventListener\("blur", onWindowBlur\)/g) || 
 assert.equal((app.match(/document\.addEventListener\("visibilitychange", onVisibilityChange\)/g) || []).length, 1, "Duplicate visibility listener registration");
 assert.match(app, /activeRegistrations\.delete\(registration\)/, "Detached boards must leave the active registration set");
 
-const cacheName = "nschess-shell-v192-offline-play-ai";
+const cacheName = "nschess-shell-v193-live-recovery";
 const shellCssVersion = "review-v220-release-readiness-ux";
-const shellAppVersion = "play-multiplayer-truth-v241-release-readiness-ux";
+const shellAppVersion = "play-live-recovery-v242-dev";
 const routeModuleVersion = "review-v226-startup-performance";
 assert.match(html, new RegExp(shellCssVersion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "HTML does not use the current stylesheet version");
 assert.match(html, new RegExp(shellAppVersion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "HTML does not use the current application version");
