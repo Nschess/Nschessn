@@ -9,6 +9,7 @@
   "scripts": {
     "test:affected": "node scripts/e2e-runner.cjs affected",
     "test:e2e-safety": "node scripts/e2e-safety-regression.cjs",
+    "test:browser-isolation": "node scripts/playwright-runtime-regression.cjs",
     "test:environment": "node scripts/test-environment.cjs",
     "test:e2e-fixtures": "node scripts/e2e-fixtures-regression.cjs",
     "test:e2e-fixtures:browser": "node scripts/lesson-task-fresh-fixture-browser-e2e.cjs",
