@@ -19865,10 +19865,20 @@
       if (!piece || !coachGame) return false;
       if (reviewSelfAnalysisState) return piece.color === coachGame.turn();
       if (reviewRetryState) return piece.color === getReviewPlayerColor() && coachGame.turn() === getReviewPlayerColor();
+      if (isReviewPlaybackPosition()) return false;
       if (isFriendSpectatorMode()) return false;
       if (friendChallengeState?.active) return piece.color === coachPlayerColor && coachGame.turn() === coachPlayerColor;
       if (!coachSessionActive) return false;
       return coachBotPaused ? piece.color === coachGame.turn() : piece.color === coachPlayerColor && coachGame.turn() === coachPlayerColor;
+    }
+
+    function isReviewPlaybackPosition() {
+      return Boolean(
+        activeMatchReview?.moves?.length
+        && document.getElementById("gameReview")?.classList.contains("is-review-page")
+        && !reviewSelfAnalysisState
+        && !reviewRetryState
+      );
     }
 
     function updateBotToggle() {
@@ -21144,6 +21154,7 @@
     let activeMatchReview = null;
     let reviewWorkspaceOrigins = null;
     let reviewReplayIndex = 0;
+    let reviewDisplayedMoves = [];
     let reviewReplayTimer = 0;
     let reviewCompareMode = "your";
     let reviewBestLineTimer = 0;
@@ -21736,31 +21747,61 @@
       return initials.toUpperCase() || fallback;
     }
 
+    function getReviewNavigationKey(review = activeMatchReview) {
+      const moves = Array.isArray(review?.moves) ? review.moves : [];
+      return `${review?.id || review?.pgn || "review"}:${moves.map((move) => `${move.ply}:${move.san}:${move.label}`).join("|")}`;
+    }
+
+    function updateReviewNavigationState(review = activeMatchReview, { scrollActive = false } = {}) {
+      const moves = Array.isArray(review?.moves) ? review.moves : [];
+      const activeIndex = clampNumber(reviewReplayIndex, 0, Math.max(0, moves.length - 1));
+      document.querySelectorAll("[data-review-index]").forEach((item) => {
+        item.setAttribute("aria-current", String(Number(item.dataset.reviewIndex) === activeIndex));
+      });
+      const atFirst = activeIndex <= 0;
+      const atLatest = !moves.length || activeIndex >= moves.length - 1;
+      [["reviewFirst", atFirst], ["reviewPrev", atFirst], ["reviewNext", atLatest], ["reviewLatest", atLatest]].forEach(([id, disabled]) => {
+        const control = document.getElementById(id);
+        if (!control) return;
+        control.disabled = Boolean(disabled || !moves.length);
+      });
+      if (scrollActive) {
+        document.querySelector(`[data-review-surface="history"][data-review-index="${activeIndex}"]`)
+          ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    }
+
     function renderReviewCenterGraph(review) {
       const graph = document.getElementById("reviewCenterGraph");
       if (!graph || !review?.moves?.length) return;
+      const navigationKey = getReviewNavigationKey(review);
       graph.style.setProperty("--review-move-count", String(Math.max(1, review.moves.length)));
-      graph.replaceChildren(...review.moves.map((move, index) => {
-        const markerMeta = getReviewQualityMeta(move.label);
-        const bar = document.createElement("span");
-        const evalDelta = (Number(move.eval) || 50) - 50;
-        bar.style.setProperty("--review-marker", markerMeta.color);
-        bar.style.setProperty("--review-eval-height", `${clampNumber(Math.abs(evalDelta) * 1.65, 7, 47)}%`);
-        bar.dataset.reviewSide = evalDelta >= 0 ? "white" : "black";
-        bar.title = `${move.ply}. ${move.san} ${move.label} ${move.evalText || ""}`;
-        bar.setAttribute("role", "button");
-        bar.tabIndex = 0;
-        bar.setAttribute("aria-current", String(index === reviewReplayIndex));
-        bar.setAttribute("aria-label", `Jump to ${move.ply}. ${move.san}, ${move.label}`);
-        bar.addEventListener("click", () => showReviewPly(index));
-        bar.addEventListener("keydown", (event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            showReviewPly(index);
-          }
-        });
-        return bar;
-      }));
+      if (graph.dataset.navigationKey !== navigationKey) {
+        graph.dataset.navigationKey = navigationKey;
+        graph.replaceChildren(...review.moves.map((move, index) => {
+          const markerMeta = getReviewQualityMeta(move.label);
+          const bar = document.createElement("span");
+          const evalDelta = (Number(move.eval) || 50) - 50;
+          bar.style.setProperty("--review-marker", markerMeta.color);
+          bar.style.setProperty("--review-eval-height", `${clampNumber(Math.abs(evalDelta) * 1.65, 7, 47)}%`);
+          bar.dataset.reviewSide = evalDelta >= 0 ? "white" : "black";
+          bar.dataset.reviewIndex = String(index);
+          bar.dataset.reviewSurface = "graph";
+          bar.title = `${move.ply}. ${move.san} ${move.label} ${move.evalText || ""}`;
+          bar.setAttribute("role", "button");
+          bar.tabIndex = 0;
+          bar.setAttribute("aria-label", `Jump to ${move.ply}. ${move.san}, ${move.label}`);
+          bar.addEventListener("click", () => showReviewPly(index));
+          bar.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              showReviewPly(index);
+            }
+          });
+          return bar;
+        }));
+      }
+      updateReviewNavigationState(review);
     }
 
     function renderReviewDashboard(review, active) {
@@ -21929,21 +21970,27 @@
 
       const timeline = document.getElementById("reviewCenterTimeline");
       if (timeline) {
-        timeline.replaceChildren(...review.moves.map((move, index) => {
-          const meta = getReviewQualityMeta(move.label);
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className = "review-timeline-item";
-          button.style.setProperty("--review-marker", meta.color);
-          button.setAttribute("aria-current", String(index === reviewReplayIndex));
-          button.setAttribute("aria-label", `Move ${move.ply}: ${move.san}, ${move.label}`);
-          button.title = `${move.ply}. ${move.san} ? ${move.label}`;
-          button.textContent = `${meta.icon} ${move.san}`;
-          button.addEventListener("click", () => showReviewPly(index));
-          return button;
-        }));
+        const navigationKey = getReviewNavigationKey(review);
+        if (timeline.dataset.navigationKey !== navigationKey) {
+          timeline.dataset.navigationKey = navigationKey;
+          timeline.replaceChildren(...review.moves.map((move, index) => {
+            const meta = getReviewQualityMeta(move.label);
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "review-timeline-item";
+            button.style.setProperty("--review-marker", meta.color);
+            button.dataset.reviewIndex = String(index);
+            button.dataset.reviewSurface = "timeline";
+            button.setAttribute("aria-label", `Move ${move.ply}: ${move.san}, ${move.label}`);
+            button.title = `${move.ply}. ${move.san} ? ${move.label}`;
+            button.textContent = `${meta.icon} ${move.san}`;
+            button.addEventListener("click", () => showReviewPly(index));
+            return button;
+          }));
+        }
       }
       renderReviewCenterGraph(review);
+      updateReviewNavigationState(review);
     }
 
     function renderReviewGrowthTrail(review = activeMatchReview) {
@@ -22249,8 +22296,12 @@
       const accuracyText = Number.isFinite(playerAccuracy) && Number.isFinite(opponentAccuracy)
         ? "You " + playerAccuracy + "% · Opponent " + opponentAccuracy + "%"
         : "Accuracy pending";
-      document.getElementById("reviewAccuracyBadge").textContent = `Move ${reviewReplayIndex + 1}/${review.moves.length} - ${accuracyText}`;
-      setReviewDashboardText("reviewCurrentMoveStatus", active ? `Move ${active.ply}: ${active.san}, ${active.label}. ${getReviewMoveText(active)}` : "Review ready.");
+      const atLatestPosition = reviewReplayIndex >= review.moves.length - 1 && reviewCompareMode === "your";
+      const positionLabel = atLatestPosition ? "Final recorded position" : "Historical position";
+      document.getElementById("reviewAccuracyBadge").textContent = `${positionLabel} · Move ${reviewReplayIndex + 1}/${review.moves.length} - ${accuracyText}`;
+      setReviewDashboardText("reviewCurrentMoveStatus", active
+        ? `${positionLabel}. Move ${active.ply}: ${active.san}, ${active.label}. ${getReviewMoveText(active)} The board is read-only.`
+        : "Review ready.");
       const deepButton = document.getElementById("reviewDeepAnalysis");
       const reviewIsDeep = review.analysis?.mode === "Deep engine";
       if (deepButton) {
@@ -22321,28 +22372,35 @@
         }));
       }
       const graph = document.getElementById("reviewGraph");
-      graph.style.setProperty("--review-move-count", String(Math.max(1, review.moves.length)));
-      graph.replaceChildren(...review.moves.map((move, index) => {
-        const markerMeta = getReviewQualityMeta(move.label);
-        const bar = document.createElement("span");
-        const evalDelta = (Number(move.eval) || 50) - 50;
-        bar.style.setProperty("--review-marker", markerMeta.color);
-        bar.style.setProperty("--review-eval-height", `${clampNumber(Math.abs(evalDelta) * 1.65, 7, 47)}%`);
-        bar.dataset.reviewSide = evalDelta >= 0 ? "white" : "black";
-        bar.title = `${move.ply}. ${move.san} ${move.label} ${move.evalText || ""}`;
-        bar.setAttribute("role", "button");
-        bar.tabIndex = 0;
-        bar.setAttribute("aria-current", String(index === reviewReplayIndex));
-        bar.setAttribute("aria-label", `Jump to ${move.ply}. ${move.san}, ${move.label}`);
-        bar.addEventListener("click", () => showReviewPly(index));
-        bar.addEventListener("keydown", (event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            showReviewPly(index);
-          }
-        });
-        return bar;
-      }));
+      const navigationKey = getReviewNavigationKey(review);
+      if (graph) {
+        graph.style.setProperty("--review-move-count", String(Math.max(1, review.moves.length)));
+        if (graph.dataset.navigationKey !== navigationKey) {
+          graph.dataset.navigationKey = navigationKey;
+          graph.replaceChildren(...review.moves.map((move, index) => {
+            const markerMeta = getReviewQualityMeta(move.label);
+            const bar = document.createElement("span");
+            const evalDelta = (Number(move.eval) || 50) - 50;
+            bar.style.setProperty("--review-marker", markerMeta.color);
+            bar.style.setProperty("--review-eval-height", `${clampNumber(Math.abs(evalDelta) * 1.65, 7, 47)}%`);
+            bar.dataset.reviewSide = evalDelta >= 0 ? "white" : "black";
+            bar.dataset.reviewIndex = String(index);
+            bar.dataset.reviewSurface = "overview-graph";
+            bar.title = `${move.ply}. ${move.san} ${move.label} ${move.evalText || ""}`;
+            bar.setAttribute("role", "button");
+            bar.tabIndex = 0;
+            bar.setAttribute("aria-label", `Jump to ${move.ply}. ${move.san}, ${move.label}`);
+            bar.addEventListener("click", () => showReviewPly(index));
+            bar.addEventListener("keydown", (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                showReviewPly(index);
+              }
+            });
+            return bar;
+          }));
+        }
+      }
       const summaryGrid = document.getElementById("reviewSummaryGrid");
       if (summaryGrid) {
         const showEndSummary = reviewReplayIndex >= review.moves.length - 1;
@@ -22507,6 +22565,51 @@
       advance();
     }
 
+    function createReviewPosition(review, index, mode = reviewCompareMode) {
+      const moves = Array.isArray(review?.moves) ? review.moves : [];
+      const target = moves[index];
+      const useBest = mode === "best";
+      const snapshot = useBest ? target?.fenBefore : target?.fenAfter;
+      if (snapshot) {
+        try {
+          const game = new CoachChess(snapshot);
+          if (!useBest) return { game, lastMove: target, moves: moves.slice(0, index + 1) };
+          if (target?.bestFrom && target?.bestTo) {
+            const made = game.move({
+              from: target.bestFrom,
+              to: target.bestTo,
+              ...(target.bestPromotion ? { promotion: target.bestPromotion } : {})
+            });
+            if (made) return { game, lastMove: made, moves: [...moves.slice(0, index), made] };
+          }
+        } catch {
+          // Older saved reviews may not carry a complete FEN snapshot. The
+          // deterministic replay below remains a compatibility fallback.
+        }
+      }
+      const game = new CoachChess();
+      const upto = useBest ? index : index + 1;
+      moves.slice(0, upto).forEach((move) => {
+        try { game.move(move.san); } catch {}
+      });
+      let lastMove = game.history({ verbose: true }).at(-1) || null;
+      const displayedMoves = moves.slice(0, upto);
+      if (useBest && target?.bestFrom && target?.bestTo) {
+        try {
+          const made = game.move({
+            from: target.bestFrom,
+            to: target.bestTo,
+            ...(target.bestPromotion ? { promotion: target.bestPromotion } : {})
+          });
+          if (made) {
+            lastMove = made;
+            displayedMoves.push(made);
+          }
+        } catch {}
+      }
+      return { game, lastMove, moves: displayedMoves };
+    }
+
     function showReviewPly(index) {
       clearPromotionPicker();
       if (!activeMatchReview || !CoachChess) return;
@@ -22515,23 +22618,10 @@
       reviewSelfAnalysisState = null;
       reviewRetryState = null;
       reviewReplayIndex = clampNumber(index, 0, Math.max(0, activeMatchReview.moves.length - 1));
-      const replay = new CoachChess();
-      const upto = reviewCompareMode === "best" ? reviewReplayIndex : reviewReplayIndex + 1;
-      activeMatchReview.moves.slice(0, upto).forEach((move) => {
-        try { replay.move(move.san); } catch {}
-      });
-      if (reviewCompareMode === "best") {
-        const best = activeMatchReview.moves[reviewReplayIndex];
-        try {
-          if (best?.bestFrom && best?.bestTo) {
-            const input = { from: best.bestFrom, to: best.bestTo };
-            if (best.bestPromotion) input.promotion = best.bestPromotion;
-            replay.move(input);
-          }
-        } catch {}
-      }
-      coachGame = replay;
-      coachLastMove = replay.history({ verbose: true }).at(-1) || null;
+      const position = createReviewPosition(activeMatchReview, reviewReplayIndex);
+      coachGame = position.game;
+      coachLastMove = position.lastMove;
+      reviewDisplayedMoves = position.moves;
       coachSelected = "";
       coachLegalMoves = [];
       renderCoachBoard();
@@ -23242,6 +23332,7 @@
       activeMatchReview = review;
       reviewCompareMode = "your";
       reviewReplayIndex = Math.max(0, review.moves.length - 1);
+      reviewDisplayedMoves = [];
       mountGameReviewWorkspace();
       showReviewPly(reviewReplayIndex);
       window.requestAnimationFrame(() => document.getElementById("reviewExit")?.focus({ preventScroll: true }));
@@ -23613,7 +23704,14 @@
       if (!whiteCapturedNode || !blackCapturedNode) return;
       const whiteCaptured = [];
       const blackCaptured = [];
-      const history = coachGame.history({ verbose: true });
+      const reviewPositionActive = Boolean(
+        activeMatchReview?.moves?.length
+        && document.getElementById("gameReview")?.classList.contains("is-review-page")
+        && !reviewSelfAnalysisState
+        && !reviewRetryState
+        && !reviewBestLineActive
+      );
+      const history = reviewPositionActive ? reviewDisplayedMoves : coachGame.history({ verbose: true });
       const historyKey = history.map((move) => `${move.san}:${move.captured || ""}`).join("|");
       if (whiteCapturedNode.dataset.historyKey === historyKey) return;
       history.forEach((move) => {
@@ -23633,43 +23731,41 @@
       const list = document.getElementById("moveHistory");
       const moves = review?.moves || [];
       if (!list) return;
-      const activeIndex = clampNumber(reviewReplayIndex, 0, Math.max(0, moves.length - 1));
-      const historyKey = `${review?.id || review?.pgn || "review"}:${activeIndex}:${moves.map((move) => move.san).join("|")}`;
-      if (list.dataset.historyKey === historyKey) return;
-      list.dataset.historyKey = historyKey;
-      list.replaceChildren();
-      if (!moves.length) {
-        list.textContent = "No reviewed moves available.";
-        return;
+      const historyKey = getReviewNavigationKey(review);
+      if (list.dataset.historyKey !== historyKey) {
+        list.dataset.historyKey = historyKey;
+        list.replaceChildren();
+        if (!moves.length) {
+          list.textContent = "No reviewed moves available.";
+          return;
+        }
+        for (let index = 0; index < moves.length; index += 2) {
+          const row = document.createElement("div");
+          row.className = "move-pair";
+          row.append(createBookText("strong", "", `${Math.floor(index / 2) + 1}.`));
+          [index, index + 1].forEach((moveIndex) => {
+            const move = moves[moveIndex];
+            if (!move) {
+              row.append(createBookText("span", "review-move-history-empty", ""));
+              return;
+            }
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "review-move-history-item";
+            button.textContent = move.san;
+            const moveMeta = getReviewQualityMeta(move.label);
+            button.style.setProperty("--review-marker", moveMeta.color);
+            button.dataset.reviewIndex = String(moveIndex);
+            button.dataset.reviewSurface = "history";
+            button.title = `${move.ply}. ${move.san} ? ${move.label}`;
+            button.setAttribute("aria-label", `Move ${move.ply}: ${move.san}, ${move.label}`);
+            button.addEventListener("click", () => showReviewPly(moveIndex));
+            row.append(button);
+          });
+          list.append(row);
+        }
       }
-
-      let activeItem = null;
-      for (let index = 0; index < moves.length; index += 2) {
-        const row = document.createElement("div");
-        row.className = "move-pair";
-        row.append(createBookText("strong", "", `${Math.floor(index / 2) + 1}.`));
-        [index, index + 1].forEach((moveIndex) => {
-          const move = moves[moveIndex];
-          if (!move) {
-            row.append(createBookText("span", "review-move-history-empty", ""));
-            return;
-          }
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className = "review-move-history-item";
-          button.textContent = move.san;
-          const moveMeta = getReviewQualityMeta(move.label);
-          button.style.setProperty("--review-marker", moveMeta.color);
-          button.title = `${move.ply}. ${move.san} ? ${move.label}`;
-          button.setAttribute("aria-label", `Move ${move.ply}: ${move.san}, ${move.label}`);
-          button.setAttribute("aria-current", String(moveIndex === activeIndex));
-          button.addEventListener("click", () => showReviewPly(moveIndex));
-          if (moveIndex === activeIndex) activeItem = button;
-          row.append(button);
-        });
-        list.append(row);
-      }
-      activeItem?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      updateReviewNavigationState(review, { scrollActive: true });
     }
 
     function renderCoachHistory() {
@@ -25274,6 +25370,9 @@
     function makeCoachMove(from, to, promotionOverride = "") {
       if (reviewSelfAnalysisState) return makeReviewSelfAnalysisMove(from, to);
       if (reviewRetryState) return makeReviewRetryMove(from, to);
+      // A recorded review is a read-only reconstruction. It must never share
+      // the normal move path that can submit a live local or remote move.
+      if (isReviewPlaybackPosition()) return false;
       if (!coachGame || (!coachSessionActive && !friendChallengeState?.active) || coachDrawAgreed || matchClockExpiredColor || isCoachGameOver()) return false;
       const liveConnection = getLiveMatchConnectionPresentation();
       if (liveConnection?.blocksInput) {
@@ -25386,6 +25485,7 @@
       if (promotionPickerState) return;
       if (reviewSelfAnalysisState) return handleReviewSelfAnalysisSquare(square);
       if (reviewRetryState) return handleReviewRetrySquare(square);
+      if (isReviewPlaybackPosition()) return;
       if (!coachGame || coachThinking || coachDrawAgreed || matchClockExpiredColor || isCoachGameOver()) return;
       if (!coachSessionActive && !friendChallengeState?.active) {
         coachMessage = "Choose an AI bot, set your time control, then start the game.";
@@ -25540,6 +25640,7 @@
       postGameDecisionPgn = "";
       hidePostGameDecision();
       activeMatchReview = null;
+      reviewDisplayedMoves = [];
       document.getElementById("premiumReview")?.setAttribute("hidden", "");
       document.getElementById("postGameFlow")?.setAttribute("hidden", "");
       restoreGameReviewWorkspace();
@@ -30708,8 +30809,12 @@
       document.getElementById("exportPgn").addEventListener("click", exportCoachPgn);
       document.getElementById("reviewExportPgn")?.addEventListener("click", exportCoachPgn);
       document.getElementById("importPgn")?.addEventListener("click", importCoachPgn);
+      document.getElementById("reviewFirst")?.addEventListener("click", () => showReviewPly(0));
       document.getElementById("reviewPrev")?.addEventListener("click", () => stepReview(-1));
       document.getElementById("reviewNext")?.addEventListener("click", () => stepReview(1));
+      document.getElementById("reviewLatest")?.addEventListener("click", () => {
+        if (activeMatchReview?.moves?.length) showReviewPly(activeMatchReview.moves.length - 1);
+      });
       document.getElementById("reviewPlay")?.addEventListener("click", toggleReviewPlayback);
       document.getElementById("reviewAuto")?.addEventListener("click", toggleReviewPlayback);
       document.getElementById("reviewFlip")?.addEventListener("click", () => {
@@ -30740,7 +30845,13 @@
         const activeElement = document.activeElement;
         const isTextField = activeElement instanceof HTMLInputElement || activeElement instanceof HTMLTextAreaElement || activeElement instanceof HTMLSelectElement || activeElement?.isContentEditable;
         if (!document.getElementById("gameReview")?.classList.contains("is-review-page") || isTextField || event.altKey || event.ctrlKey || event.metaKey) return;
-        if (event.key === "ArrowLeft") {
+        if (event.key === "Home") {
+          event.preventDefault();
+          showReviewPly(0);
+        } else if (event.key === "End") {
+          event.preventDefault();
+          if (activeMatchReview?.moves?.length) showReviewPly(activeMatchReview.moves.length - 1);
+        } else if (event.key === "ArrowLeft") {
           event.preventDefault();
           stepReview(-1);
         } else if (event.key === "ArrowRight") {

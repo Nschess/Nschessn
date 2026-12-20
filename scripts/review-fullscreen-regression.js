@@ -84,8 +84,11 @@ function waitForServer() {
 
 async function openReview(page) {
   await page.goto(`${baseUrl}/#bots`, { waitUntil: "domcontentloaded" });
-  await page.locator("#aiBotRoster [data-ai-bot-play]").first().click();
-  await page.locator("#aiGameReadyStart").click();
+  // These are SPA state transitions.  Waiting for a document navigation here
+  // is both unnecessary and can mask the real review assertions when Chromium
+  // keeps a hash-route navigation pending.
+  await page.locator("#aiBotRoster [data-ai-bot-play]").first().click({ noWaitAfter: true });
+  await page.locator("#aiGameReadyStart").click({ noWaitAfter: true });
   await page.waitForFunction(() => document.querySelectorAll("#coachBoard [data-square]").length === 64, null, { timeout: 15000 });
   await page.locator('#coachBoard [data-square][draggable="true"]').first().click();
   await page.locator("#coachBoard [data-square].legal").first().click();

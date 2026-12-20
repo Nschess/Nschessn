@@ -43359,10 +43359,10 @@ html body #play:not(.is-review-mode):not(:has(.match-board-column:fullscreen)) .
 }
 
 :is(body:not(.theme-light), body.theme-light) #gameReview.is-review-page .review-controls {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-areas:
-    "previous play next"
-    "auto flip critical";
+    "first previous play next"
+    "latest auto flip critical";
   padding: 3px;
   border: 1px solid color-mix(in srgb, var(--cq-border) 76%, transparent);
   border-radius: 11px;
@@ -43370,8 +43370,10 @@ html body #play:not(.is-review-mode):not(:has(.match-board-column:fullscreen)) .
 }
 
 :is(body:not(.theme-light), body.theme-light) #gameReview.is-review-page #reviewPrev { grid-area: previous; }
+:is(body:not(.theme-light), body.theme-light) #gameReview.is-review-page #reviewFirst { grid-area: first; }
 :is(body:not(.theme-light), body.theme-light) #gameReview.is-review-page #reviewPlay { grid-area: play; }
 :is(body:not(.theme-light), body.theme-light) #gameReview.is-review-page #reviewNext { grid-area: next; }
+:is(body:not(.theme-light), body.theme-light) #gameReview.is-review-page #reviewLatest { grid-area: latest; }
 :is(body:not(.theme-light), body.theme-light) #gameReview.is-review-page #reviewAuto { grid-area: auto; }
 :is(body:not(.theme-light), body.theme-light) #gameReview.is-review-page #reviewFlip { grid-area: flip; }
 :is(body:not(.theme-light), body.theme-light) #gameReview.is-review-page #reviewMistake { grid-area: critical; }
@@ -43410,10 +43412,10 @@ html body #play:not(.is-review-mode):not(:has(.match-board-column:fullscreen)) .
   :is(body:not(.theme-light), body.theme-light) #gameReview.is-review-page .review-controls {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-areas:
-      "previous next"
-      "play play"
-      "auto flip"
-      "critical critical";
+      "first previous"
+      "play next"
+      "latest auto"
+      "flip critical";
   }
 }
 

@@ -20,6 +20,7 @@
     "test:board-sizing": "node scripts/board-sizing-regression.js",
     "test:play-layout": "node scripts/play-board-priority-regression.js",
     "test:clock-presentation": "node scripts/phase3-clock-presentation-regression.cjs",
+    "test:review-navigation": "node scripts/phase4-review-navigation-regression.cjs",
     "test:promotion": "node scripts/promotion-regression.js",
     "test:books": "node scripts/books-regression.js",
     "test:interaction": "node scripts/route-interaction-regression.js",
