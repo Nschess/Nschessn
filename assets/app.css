@@ -29528,7 +29528,7 @@ body.low-performance #store .store-tier-signal::after { animation: none; }
       transition: color var(--cq-transition-fast) ease, background-color var(--cq-transition-fast) ease, border-color var(--cq-transition-fast) ease, box-shadow var(--cq-transition-fast) ease;
     }
 
-    :is(body:not(.theme-light), body.theme-light) #play:not(.is-review-mode) :is(.match-player-card.is-player-turn .match-player-timer, .ai-player-card.is-active .ai-player-timer) {
+    :is(body:not(.theme-light), body.theme-light) #play:not(.is-review-mode) :is(.match-player-card.is-player-turn .match-player-timer, .ai-player-card.is-active .ai-player-timer):not(.is-active) {
       animation: playTimerSettle 240ms ease-out both;
     }
 

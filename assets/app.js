@@ -19743,6 +19743,21 @@
       const isOnline = navigator.onLine !== false;
       const isGameOver = coachGame && isCoachGameOver();
       const waitingForSetup = !coachSessionActive && !friendChallengeState?.active && !reviewSelfAnalysisState && !reviewRetryState;
+      // The player frames already reflect the side to move, but their clocks
+      // are the authoritative time-control feedback. Keep the visual pulse on
+      // the clock that owns the active server/local clock, and clear it for a
+      // lobby, finished game, timeout, or no-clock session.
+      const matchInProgress = Boolean(coachSessionActive || friendChallengeState?.active);
+      const playerClockActive = Boolean(
+        matchInProgress && clock.running && !matchClockExpiredColor && !isGameOver
+        && clock.activeColor === coachPlayerColor
+      );
+      const opponentClockActive = Boolean(
+        matchInProgress && clock.running && !matchClockExpiredColor && !isGameOver
+        && clock.activeColor !== coachPlayerColor
+      );
+      timer?.classList.toggle("is-active", playerClockActive);
+      aiTimer?.classList.toggle("is-active", opponentClockActive);
       const liveConnection = getLiveMatchConnectionPresentation();
       const playerStatus = waitingForSetup ? "Choose bot"
         : !isOnline ? "Offline"

@@ -19,6 +19,7 @@
     "test:visual": "node scripts/e2e-runner.cjs visual",
     "test:board-sizing": "node scripts/board-sizing-regression.js",
     "test:play-layout": "node scripts/play-board-priority-regression.js",
+    "test:clock-presentation": "node scripts/phase3-clock-presentation-regression.cjs",
     "test:promotion": "node scripts/promotion-regression.js",
     "test:books": "node scripts/books-regression.js",
     "test:interaction": "node scripts/route-interaction-regression.js",
