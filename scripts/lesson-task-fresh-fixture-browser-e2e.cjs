@@ -8,6 +8,7 @@
  */
 const path = require("path");
 const { chromium } = require("playwright");
+const { launchChromium } = require("./playwright-runtime.cjs");
 const { assertApprovedE2EProject } = require("./e2e-config.cjs");
 const { loadPublicEnvironment, requiredConfiguration } = require("./test-environment.cjs");
 const { startE2EServer } = require("./e2e-local-server.cjs");
@@ -299,7 +300,7 @@ async function run() {
     fixtures.push(await acquireDisposableFixture({ configuration: fixtureConfiguration, runId, slot: "trainer", purpose: "lesson-trainer-race" }));
     pass("fresh disposable identities provisioned", "three run-scoped fixtures; passwords remained process-local");
     server = await startE2EServer({ root, baseUrl: configuration.baseUrl, stdio: "ignore" });
-    browser = await chromium.launch({ headless: process.env.E2E_HEADLESS !== "0" });
+    browser = await launchChromium(chromium, { headless: true });
     const createAcceptancePage = async () => {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
       contexts.push(context);

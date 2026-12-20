@@ -3902,7 +3902,7 @@
       previewText: theme.label
     }));
     const lastMoveHighlightThemes = {
-      classic: { label: "Classic Yellow", rarity: "Common", cost: 0, theme: "Classic", light: "rgba(231, 182, 93, 0.42)", dark: "rgba(231, 182, 93, 0.35)", preview: ["rgba(255, 221, 96, 0.78)", "rgba(231, 182, 93, 0.56)"], description: "The clean default yellow highlight." },
+      classic: { label: "Classic Yellow", rarity: "Common", cost: 0, theme: "Classic", light: "rgba(231, 182, 93, 0.58)", dark: "rgba(231, 182, 93, 0.48)", preview: ["rgba(255, 221, 96, 0.86)", "rgba(231, 182, 93, 0.68)"], description: "The clean default yellow highlight." },
       emerald: { label: "Emerald Green", rarity: "Common", cost: 25, theme: "Nature", light: "rgba(80, 205, 120, 0.42)", dark: "rgba(80, 205, 120, 0.34)", preview: ["rgba(124, 230, 145, 0.78)", "rgba(62, 168, 92, 0.56)"], description: "Fresh green that stays easy on wood and dark boards." },
       royal: { label: "Royal Blue", rarity: "Common", cost: 30, theme: "Cool", light: "rgba(93, 150, 235, 0.44)", dark: "rgba(93, 150, 235, 0.36)", preview: ["rgba(117, 172, 255, 0.8)", "rgba(62, 118, 210, 0.58)"], description: "A calm blue for relaxed calculation." },
       crimson: { label: "Crimson Red", rarity: "Rare", cost: 45, theme: "Warm", light: "rgba(230, 78, 86, 0.4)", dark: "rgba(230, 78, 86, 0.32)", preview: ["rgba(255, 105, 112, 0.76)", "rgba(197, 52, 66, 0.54)"], description: "Warm tactical alert without covering pieces." },
@@ -3918,7 +3918,7 @@
       galaxy: { label: "Galaxy", rarity: "Legendary", cost: 300, theme: "Animated", animated: true, light: "rgba(154, 120, 255, 0.42)", dark: "rgba(92, 132, 255, 0.34)", preview: ["rgba(174, 135, 255, 0.78)", "rgba(80, 105, 220, 0.58)"], description: "Deep galaxy glow for night themes." },
       fire: { label: "Fire", rarity: "Mythic", cost: 420, theme: "Animated", animated: true, light: "rgba(255, 122, 64, 0.44)", dark: "rgba(255, 79, 54, 0.34)", preview: ["rgba(255, 165, 75, 0.82)", "rgba(215, 45, 30, 0.6)"], description: "Mythic fire shimmer for boss battles." },
       ice: { label: "Ice", rarity: "Mythic", cost: 420, theme: "Animated", animated: true, light: "rgba(160, 235, 255, 0.44)", dark: "rgba(100, 180, 255, 0.34)", preview: ["rgba(205, 250, 255, 0.82)", "rgba(94, 170, 255, 0.6)"], description: "Cool ice shimmer for clean endgames." },
-      random: { label: "Random Every Game", rarity: "Epic", cost: 80, theme: "Random", light: "rgba(231, 182, 93, 0.42)", dark: "rgba(231, 182, 93, 0.35)", preview: ["rgba(255, 211, 107, 0.78)", "rgba(92, 255, 224, 0.56)"], description: "Picks a new owned highlight each puzzle or AI game." }
+      random: { label: "Random Every Game", rarity: "Epic", cost: 80, theme: "Random", light: "rgba(231, 182, 93, 0.58)", dark: "rgba(231, 182, 93, 0.48)", preview: ["rgba(255, 211, 107, 0.86)", "rgba(92, 255, 224, 0.68)"], description: "Picks a new owned highlight each puzzle or AI game." }
     };
     const lastMoveStoreItems = Object.entries(lastMoveHighlightThemes).map(([value, style]) => ({
       id: `lastmove-${value}`,

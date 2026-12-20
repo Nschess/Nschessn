@@ -22,8 +22,8 @@
       --move-speed: 140ms;
       --ui-fast: 160ms;
       --ui-standard: 220ms;
-      --last-move-light: rgba(231, 182, 93, 0.42);
-      --last-move-dark: rgba(231, 182, 93, 0.35);
+      --last-move-light: rgba(231, 182, 93, 0.58);
+      --last-move-dark: rgba(231, 182, 93, 0.48);
       --board-frame-bg: rgba(33, 26, 18, 0.78);
       --board-frame-gradient: linear-gradient(135deg, rgba(255, 248, 237, 0.3), rgba(231, 182, 93, 0.64), rgba(127, 166, 80, 0.42));
       --board-frame-glow: rgba(231, 182, 93, 0.18);
@@ -148,29 +148,29 @@
     }
 
     body.lastmove-lime {
-      --last-move-light: rgba(170, 220, 95, 0.48);
-      --last-move-dark: rgba(170, 220, 95, 0.38);
+      --last-move-light: rgba(170, 220, 95, 0.6);
+      --last-move-dark: rgba(170, 220, 95, 0.5);
     }
 
     body.lastmove-sky {
-      --last-move-light: rgba(111, 168, 220, 0.5);
-      --last-move-dark: rgba(111, 168, 220, 0.4);
+      --last-move-light: rgba(111, 168, 220, 0.62);
+      --last-move-dark: rgba(111, 168, 220, 0.52);
     }
 
     body.lastmove-rose {
-      --last-move-light: rgba(255, 139, 147, 0.5);
-      --last-move-dark: rgba(255, 139, 147, 0.4);
+      --last-move-light: rgba(255, 139, 147, 0.62);
+      --last-move-dark: rgba(255, 139, 147, 0.52);
     }
 
     body.lastmove-violet {
-      --last-move-light: rgba(174, 135, 255, 0.5);
-      --last-move-dark: rgba(174, 135, 255, 0.4);
+      --last-move-light: rgba(174, 135, 255, 0.62);
+      --last-move-dark: rgba(174, 135, 255, 0.52);
     }
 
     body.high-contrast {
       --line: rgba(255, 255, 255, 0.28);
-      --last-move-light: rgba(255, 238, 88, 0.54);
-      --last-move-dark: rgba(255, 238, 88, 0.44);
+      --last-move-light: rgba(255, 238, 88, 0.68);
+      --last-move-dark: rgba(255, 238, 88, 0.58);
     }
 
     body.high-contrast .puzzle-board-wrap,
@@ -8463,6 +8463,13 @@
 
     .play-square.dark.last-move {
       background: linear-gradient(var(--last-move-dark), var(--last-move-dark)), var(--board-dark);
+    }
+
+    /* A short, high-contrast history signal keeps the last move readable
+       through detailed piece art without competing with a current selection,
+       tactical hint, or threat indicator. */
+    .play-square.last-move:not(.selected):not(.hint-destination):not(.threat) {
+      box-shadow: inset 0 0 0 2px rgba(255, 248, 227, 0.42), inset 0 0 14px rgba(92, 55, 17, 0.18);
     }
 
     body.lastmove-animated .play-square.last-move {
@@ -29514,7 +29521,7 @@ body.low-performance #store .store-tier-signal::after { animation: none; }
     }
 
     :is(body:not(.theme-light), body.theme-light) #play:not(.is-review-mode) .play-square.last-move {
-      animation: playMoveHighlight 360ms ease-out both;
+      animation: playMoveHighlight 360ms ease-out;
     }
 
     :is(body:not(.theme-light), body.theme-light) #play:not(.is-review-mode) :is(.match-player-timer, .ai-player-timer) {
@@ -29928,7 +29935,9 @@ body.low-performance #store .store-tier-signal::after { animation: none; }
 
     body:not(.theme-light) #play:not(.is-review-mode) .play-board { overflow: hidden; border-radius: 7px; box-shadow: inset 0 0 0 1px rgba(63, 37, 21, 0.54); }
     body:not(.theme-light) #play:not(.is-review-mode) .play-square.selected { box-shadow: inset 0 0 0 3px rgba(164, 97, 255, 0.92), inset 0 0 18px rgba(93, 191, 255, 0.32); }
-    body:not(.theme-light) #play:not(.is-review-mode) .play-square.last-move { box-shadow: inset 0 0 0 2px rgba(170, 112, 255, 0.6); }
+    body:not(.theme-light) #play:not(.is-review-mode) .play-square.last-move {
+      box-shadow: inset 0 0 0 2px rgba(255, 248, 227, 0.62), inset 0 0 14px rgba(92, 55, 17, 0.24);
+    }
 
     body:not(.theme-light) #play:not(.is-review-mode) .play-bottom-actionbar,
     body:not(.theme-light) #play:not(.is-review-mode) .game-options-panel,

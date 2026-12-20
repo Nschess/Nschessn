@@ -3,11 +3,12 @@ const http = require("node:http");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { chromium } = require("playwright");
+const { launchChromium } = require("./playwright-runtime.cjs");
 const { parseEnvFile } = require("./e2e-config.cjs");
 const { installOfflineSupabaseFixture, installOptionalCdnFixtures } = require("./e2e-runtime-fixtures.cjs");
 
 const root = path.resolve(__dirname, "..");
-const port = 4175;
+const port = Number(process.env.E2E_PORT || 4175);
 const baseUrl = `http://127.0.0.1:${port}`;
 const e2eEnv = parseEnvFile(path.join(root, ".env.e2e"));
 
@@ -48,7 +49,9 @@ async function waitForBoard(page, selector) {
 }
 
 async function startPlay(page) {
-  await page.goto(`${baseUrl}/#bots`, { waitUntil: "domcontentloaded" });
+  // The assertions below wait for the actual route controls and board.  Do
+  // not let an unrelated subresource delay a local-only geometry regression.
+  await page.goto(`${baseUrl}/#bots`, { waitUntil: "commit" });
   const bot = page.locator("#aiBotRoster [data-ai-bot-play]").first();
   await bot.waitFor({ state: "visible" });
   await bot.click();
@@ -59,7 +62,7 @@ async function startPlay(page) {
 }
 
 async function setBoardScale(page, value) {
-  await page.goto(`${baseUrl}/#settings`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${baseUrl}/#settings`, { waitUntil: "commit" });
   await page.locator('[data-settings-tab="gameplay"]').click();
   const slider = page.locator('input[data-pref-setting="boardScale"]');
   await slider.waitFor({ state: "visible" });
@@ -172,7 +175,7 @@ async function main() {
     },
     stdio: ["ignore", "ignore", "pipe"]
   });
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchChromium(chromium, { headless: true });
   try {
     await waitForServer();
     const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, serviceWorkers: "block" });
@@ -195,7 +198,7 @@ async function main() {
     assert(fullscreen.source.width > 0 && fullscreen.ghost.width > 0, `Play fullscreen drag geometry was unavailable: ${JSON.stringify(fullscreen)}.`);
     await leaveFullscreen(page);
 
-    await page.goto(`${baseUrl}/#puzzles`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${baseUrl}/#puzzles`, { waitUntil: "commit" });
     await waitForBoard(page, "#realPuzzleBoard");
     const puzzle = await measureHeldDrag(page, "#realPuzzleBoard", "Puzzle after route change");
     await resizeViewport(page, "#realPuzzleBoard", 390, 600);
@@ -206,7 +209,7 @@ async function main() {
     assert(puzzleFullscreen.source.width > 0 && puzzleFullscreen.ghost.width > 0, `Puzzle fullscreen drag geometry was unavailable: ${JSON.stringify(puzzleFullscreen)}.`);
     await leaveFullscreen(page);
 
-    await page.goto(`${baseUrl}/#tutorial`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${baseUrl}/#tutorial`, { waitUntil: "commit" });
     await waitForBoard(page, "#tutorialBoard");
     const tutorial = await measureHeldDrag(page, "#tutorialBoard", "Tutorial after route change", { requiresDraggable: false });
 

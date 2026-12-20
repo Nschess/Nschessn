@@ -12,6 +12,7 @@ const { spawnSync } = require("child_process");
 const { discoverSupabaseConfig, assertApprovedE2EProject, assertApprovedBrowserConfig } = require("./e2e-config.cjs");
 const { startE2EServer } = require("./e2e-local-server.cjs");
 const { run: runTestEnvironment } = require("./test-environment.cjs");
+const { launchChromium } = require("./playwright-runtime.cjs");
 
 const root = path.resolve(__dirname, "..");
 const envFile = process.env.E2E_ENV_FILE || path.join(root, ".env.e2e");
@@ -862,9 +863,7 @@ function getPlaywright() {
 
 async function createBrowser() {
   const { chromium } = getPlaywright();
-  const launchOptions = { headless: process.env.E2E_HEADLESS !== "0" };
-  if (process.env.E2E_CHROMIUM_PATH) launchOptions.executablePath = process.env.E2E_CHROMIUM_PATH;
-  return chromium.launch(launchOptions);
+  return launchChromium(chromium, { headless: true });
 }
 
 async function gotoHash(page, baseUrl, hash) {

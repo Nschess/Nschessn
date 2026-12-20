@@ -11,10 +11,10 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { chromium } = require("playwright");
 const { launchChromium } = require("./playwright-runtime.cjs");
-const { installOfflineSupabaseFixture } = require("./e2e-runtime-fixtures.cjs");
+const { installOfflineSupabaseFixture, installOptionalCdnFixtures } = require("./e2e-runtime-fixtures.cjs");
 
 const root = path.resolve(__dirname, "..");
-const port = 4182;
+const port = Number(process.env.E2E_PORT || 4182);
 const baseUrl = `http://127.0.0.1:${port}`;
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 
@@ -92,6 +92,7 @@ async function main() {
     await waitForServer();
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, serviceWorkers: "block" });
     await installOfflineSupabaseFixture(context);
+    await installOptionalCdnFixtures(context);
     const page = await context.newPage();
     let dialogSeen = false;
     page.on("dialog", (dialog) => {

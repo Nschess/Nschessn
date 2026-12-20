@@ -13,6 +13,7 @@
 const path = require("path");
 const fs = require("fs");
 const { chromium, request: playwrightRequest } = require("playwright");
+const { launchChromium } = require("./playwright-runtime.cjs");
 const { assertApprovedE2EProject } = require("./e2e-config.cjs");
 const { loadPublicEnvironment, requiredConfiguration, EnvironmentBlockedError } = require("./test-environment.cjs");
 const { startE2EServer } = require("./e2e-local-server.cjs");
@@ -333,7 +334,7 @@ async function main() {
   let api;
   try {
     server = await startE2EServer({ root, baseUrl: configuration.baseUrl, stdio: "ignore" });
-    browser = await chromium.launch({ headless: process.env.E2E_HEADLESS !== "0" });
+    browser = await launchChromium(chromium, { headless: true });
     api = await playwrightRequest.newContext();
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     await context.addInitScript(() => {

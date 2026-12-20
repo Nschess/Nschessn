@@ -48,7 +48,7 @@ const preparedOverlaySha256 = Object.freeze({
   "scripts/public-admin-beta-regression.cjs": "233ba66bb2b52633462841b9ccdc38a18501e3a3cf83210d92c55ac64ee6b4a4",
   "scripts/public-admin-beta-browser-regression.cjs": "5cb22b4cdf5d7ed30d89a74de12d8726ed8e6c84893363864079a21b5f25854c",
   "scripts/api-release-regression.cjs": "258f4a6677b0e9f85e9df6e957ac71ce0de9c534e5b8d46b038ecd320cadb9d1",
-  "scripts/playwright-runtime.cjs": "cf7d88dd21276d2d568934a731bc234b4e51f7a5dc6f19ba3e78231551107601"
+  "scripts/playwright-runtime.cjs": "77172fa4110d704bc6cb265a813b5956721a2dc9ba5d30a3daa1bd7a983afad3"
 });
 function record(status, name, detail) {
   results.push({ status, name, detail });

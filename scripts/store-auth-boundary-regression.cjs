@@ -1,7 +1,7 @@
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 const { chromium } = require("playwright");
+const { launchChromium } = require("./playwright-runtime.cjs");
 const { parseEnvFile, discoverSupabaseConfig, assertApprovedE2EProject } = require("./e2e-config.cjs");
 const { run: runTestEnvironment } = require("./test-environment.cjs");
 const { startE2EServer } = require("./e2e-local-server.cjs");
@@ -16,6 +16,7 @@ for (const [key, value] of Object.entries(parseEnvFile(envFile))) {
 
 const port = Number(process.env.E2E_PORT || 4173);
 const baseUrl = (process.env.E2E_BASE_URL || `http://127.0.0.1:${port}`).replace(/\/$/, "");
+const artifactDir = path.join(root, "e2e-artifacts", "store-auth-boundary");
 const tempFiles = [];
 
 function redact(id) {
@@ -111,7 +112,8 @@ async function main() {
 
   try {
     server = await startE2EServer({ root, baseUrl, stdio: ["ignore", "ignore", "ignore"], timeoutMs: 15000 });
-    browser = await chromium.launch({ headless: true });
+    fs.mkdirSync(artifactDir, { recursive: true });
+    browser = await launchChromium(chromium, { headless: true });
 
     initialContext = await browser.newContext({ viewport: { width: 1366, height: 900 }, serviceWorkers: "allow" });
     const initialPage = await initialContext.newPage();
@@ -119,7 +121,7 @@ async function main() {
     await login(initialPage, accountAEmail, accountAPassword, "initial Account A login");
     await waitForStore(initialPage, "initial Account A");
     const accountAId = await readUserId(initialPage);
-    initialState = path.join(os.tmpdir(), `nschess-initial-a-${process.pid}.json`);
+    initialState = path.join(artifactDir, `nschess-initial-a-${process.pid}.json`);
     tempFiles.push(initialState);
     await initialContext.storageState({ path: initialState });
     await initialContext.close();
@@ -146,7 +148,7 @@ async function main() {
     await waitForStore(isolationPage, "Account A restore");
     if (await readUserId(isolationPage) !== accountAId) throw new Error("Account A did not restore after Account B logout.");
 
-    restoredState = path.join(os.tmpdir(), `nschess-restored-a-${process.pid}.json`);
+    restoredState = path.join(artifactDir, `nschess-restored-a-${process.pid}.json`);
     tempFiles.push(restoredState);
     await isolationContext.storageState({ path: restoredState });
     if (!fs.existsSync(restoredState) || fs.statSync(restoredState).size === 0) throw new Error("Restored Account A storage state was not persisted.");
