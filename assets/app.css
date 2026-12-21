@@ -29021,6 +29021,9 @@ body.low-performance #store .store-tier-signal::after { animation: none; }
     .quick-match-meta span { display: grid; gap: 2px; min-width: 0; padding: 8px 9px; border: 1px solid var(--cq-border, var(--line)); border-radius: 11px; color: var(--cq-text-secondary, var(--soft)); background: var(--cq-surface-pill, rgba(59, 130, 246, 0.1)); }
     .quick-match-meta small { color: var(--cq-text-muted, var(--muted)); font-size: .62rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
     .quick-match-meta strong { overflow: hidden; color: var(--cq-text-primary, var(--text)); font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
+    .quick-match-meta .quick-match-wait { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; color: var(--cq-accent-secondary, #7dd3fc); background: color-mix(in srgb, var(--cq-accent-secondary, #38bdf8) 9%, transparent); }
+    .quick-match-meta .quick-match-wait[hidden] { display: none; }
+    .quick-match-meta .quick-match-wait strong { color: inherit; font-variant-numeric: tabular-nums; }
     .quick-match-saved-settings { display: grid; gap: 3px; padding: 10px 11px; border: 1px solid var(--cq-border, var(--line)); border-radius: 12px; color: var(--cq-text-secondary, var(--soft)); background: color-mix(in srgb, var(--cq-accent-secondary, #38bdf8) 8%, transparent); }
     .quick-match-saved-settings span { font-size: .65rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
     .quick-match-saved-settings strong { color: var(--cq-text-primary, var(--text)); font-size: .84rem; }
@@ -29030,6 +29033,7 @@ body.low-performance #store .store-tier-signal::after { animation: none; }
     .quick-match-dialog .button { min-width: 142px; margin-top: 3px; }
     .quick-match-search-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; }
     .quick-match-search-actions .button { min-width: 0; }
+    .quick-match-search-actions #quickMatchRetry[hidden] { display: none; }
 
     .quick-match-setup-dialog { justify-items: stretch; text-align: left; }
     .quick-match-setup-dialog :is(.section-kicker, h2, .quick-match-status, .quick-match-symbol) { justify-self: center; text-align: center; }

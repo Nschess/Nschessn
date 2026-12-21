@@ -12,6 +12,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8").replace(/\r\n/g, "\n");
+const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const friendsSql = fs.readFileSync(path.join(root, "supabase", "friends.sql"), "utf8");
 const baseSql = fs.readFileSync(path.join(root, "supabase", "matchmaking.sql"), "utf8");
 const intelligentSql = fs.readFileSync(path.join(root, "supabase", "migrations", "20260814_intelligent_quick_match.sql"), "utf8");
@@ -83,6 +84,17 @@ function run() {
     /Searching for a human opponent\.\.\. \$\{seconds\}s|AI fallback after \$\{/,
     "search messaging must not present client-invented timing as a queue estimate"
   );
+  const quickMatchSearchSource = app.slice(app.indexOf("function setupQuickMatch()"));
+  includes(html, 'id="quickMatchWaitItem"', "visible local elapsed-search indicator");
+  includes(html, 'id="quickMatchRetry"', "explicit retry control after a failed search");
+  assert.match(quickMatchSearchSource, /const beginMatchmakingWait = \(token\) => \{[\s\S]*?state\.ticker = window\.setInterval\(/,
+    "queue feedback uses a bounded local timer");
+  assert.match(quickMatchSearchSource, /const stopSearchTimers = \(\) => \{[\s\S]*?clearTimeout\(state\.fallbackTimer\)[\s\S]*?clearInterval\(state\.ticker\)/,
+    "queue feedback and fallback timers are released together");
+  assert.match(quickMatchSearchSource, /ticket\?\.ticketId && ticket\.ticketId !== state\.queueTicketId[\s\S]*?Your queue request is active/,
+    "queue feedback begins only after a server ticket is acknowledged");
+  assert.match(quickMatchSearchSource, /retry\?\.addEventListener\("click", async \(\) => \{[\s\S]*?await closeSearch\(\{ restoreFocus: false \}\);[\s\S]*?openSearch\(\);/,
+    "retry clears the prior queue lifecycle before requesting a new ticket");
   includes(app, "normalized.status !== \"active\"", "matched game status validation");
   includes(app, "async startMatch(match)", "same-game transition");
   includes(app, "stopQuickMatchSearch?.();", "account-transition cleanup");

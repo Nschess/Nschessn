@@ -23,6 +23,7 @@
     "test:review-navigation": "node scripts/phase4-review-navigation-regression.cjs",
     "test:engine-analysis": "node scripts/phase5-engine-analysis-regression.cjs",
     "test:ai-opponents": "node scripts/phase6-ai-opponents-regression.cjs",
+    "test:online-multiplayer": "node scripts/phase7-online-multiplayer-regression.cjs && npm run test:multiplayer",
     "test:promotion": "node scripts/promotion-regression.js",
     "test:books": "node scripts/books-regression.js",
     "test:interaction": "node scripts/route-interaction-regression.js",

@@ -40063,6 +40063,7 @@
       const cancel = document.getElementById("quickMatchCancel");
       const stop = document.getElementById("quickMatchStop");
       const change = document.getElementById("quickMatchChange");
+      const retry = document.getElementById("quickMatchRetry");
       const title = document.getElementById("quickMatchTitle");
       const searchState = document.getElementById("quickMatchSearchState");
       const fallbackNotice = document.getElementById("quickMatchFallback");
@@ -40073,6 +40074,8 @@
       const metaColor = document.getElementById("quickMatchMetaColor");
       const metaRange = document.getElementById("quickMatchMetaRange");
       const rangeItem = document.getElementById("quickMatchRangeItem");
+      const waitItem = document.getElementById("quickMatchWaitItem");
+      const waitTime = document.getElementById("quickMatchWaitTime");
       const canUseOnlineQuickMatch = () => {
         const provider = getFriendProvider();
         return Boolean(provider?.joinMatchmakingQueue && provider.getCachedAccount?.()?.publicId);
@@ -40094,7 +40097,7 @@
 
       const storageKey = "nschess.quickMatchSettings.v1";
       const defaults = { timeControl: "5+0", gameType: "casual", color: "random" };
-      const state = { token: 0, controller: null, searchPromise: null, onlineSearchPromise: null, fallbackTimer: 0, ticker: 0, returnFocus: null, options: { ...defaults } };
+      const state = { token: 0, controller: null, searchPromise: null, onlineSearchPromise: null, fallbackTimer: 0, ticker: 0, searchStartedAt: 0, queueTicketId: "", extendedSearchAnnounced: false, returnFocus: null, options: { ...defaults } };
       const readSavedOptions = () => {
         try {
           const saved = JSON.parse(window.localStorage.getItem(storageKey) || "null");
@@ -40143,6 +40146,41 @@
         if (searchState) searchState.textContent = stateLabel;
         if (status) status.textContent = message;
       };
+      const formatMatchmakingWait = (elapsedMs) => {
+        const elapsedSeconds = Math.max(0, Math.floor(Number(elapsedMs || 0) / 1000));
+        return `${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, "0")}`;
+      };
+      const resetMatchmakingWait = () => {
+        state.searchStartedAt = 0;
+        state.queueTicketId = "";
+        state.extendedSearchAnnounced = false;
+        if (waitItem) waitItem.hidden = true;
+        if (waitTime) waitTime.textContent = "0:00";
+      };
+      const stopSearchTimers = () => {
+        window.clearTimeout(state.fallbackTimer);
+        window.clearInterval(state.ticker);
+        state.fallbackTimer = 0;
+        state.ticker = 0;
+      };
+      const updateMatchmakingWait = (token) => {
+        if (token !== state.token || !state.searchStartedAt || overlay.hidden) return;
+        const elapsedMs = Date.now() - state.searchStartedAt;
+        if (waitTime) waitTime.textContent = formatMatchmakingWait(elapsedMs);
+        // This is deliberately a one-time status update. A screen reader must
+        // not be interrupted every second by the visual elapsed-time display.
+        if (state.queueTicketId && elapsedMs >= 15000 && !state.extendedSearchAnnounced) {
+          state.extendedSearchAnnounced = true;
+          setSearchPresentation("Still searching", "Your queue request is still active. We have not received a compatible human match yet.");
+        }
+      };
+      const beginMatchmakingWait = (token) => {
+        state.searchStartedAt = Date.now();
+        state.extendedSearchAnnounced = false;
+        if (waitItem) waitItem.hidden = false;
+        updateMatchmakingWait(token);
+        state.ticker = window.setInterval(() => updateMatchmakingWait(token), 1000);
+      };
       const syncAiSettings = (options) => {
         const [minutes, increment] = options.timeControl.split("+");
         const setSelectValue = (id, value, label) => {
@@ -40157,10 +40195,8 @@
         setSelectValue("playMatchType", options.gameType, options.gameType === "rated" ? "Rated" : "Casual");
       };
       const clearSearch = () => {
-        window.clearTimeout(state.fallbackTimer);
-        window.clearInterval(state.ticker);
-        state.fallbackTimer = 0;
-        state.ticker = 0;
+        stopSearchTimers();
+        resetMatchmakingWait();
         state.controller?.abort();
         state.controller = null;
       };
@@ -40175,6 +40211,7 @@
         setup.hidden = true;
         overlay.hidden = true;
         if (fallbackNotice) fallbackNotice.hidden = true;
+        if (retry) retry.hidden = true;
         document.body.classList.remove("quick-match-searching");
         state.returnFocus = null;
       };
@@ -40199,6 +40236,7 @@
         setup.hidden = true;
         overlay.hidden = true;
         if (fallbackNotice) fallbackNotice.hidden = true;
+        if (retry) retry.hidden = true;
         document.body.classList.remove("quick-match-searching");
         void syncFriendPresence(!document.hidden);
         if (restoreFocus) state.returnFocus?.focus?.({ preventScroll: true });
@@ -40238,7 +40276,10 @@
       };
       const launchAiFallback = async (token) => {
         const options = { ...state.options };
+        stopSearchTimers();
+        if (waitItem) waitItem.hidden = true;
         if (fallbackNotice) fallbackNotice.hidden = false;
+        if (retry) retry.hidden = true;
         if (title) title.textContent = "AI fallback ready";
         setSearchPresentation("AI fallback", `No human match was completed. Starting the same ${formatQuickMatchSettings(options)} settings against AI.`);
         await new Promise((resolve) => window.setTimeout(resolve, 650));
@@ -40260,6 +40301,7 @@
         state.token += 1;
         const token = state.token;
         if (fallbackNotice) fallbackNotice.hidden = true;
+        if (retry) retry.hidden = true;
         if (title) title.textContent = "Finding a human opponent";
         setMatchMeta(state.options);
         overlay.hidden = false;
@@ -40269,19 +40311,24 @@
         cancel?.focus({ preventScroll: true });
         state.controller = new AbortController();
         const searchTimeoutMs = canUseOnlineQuickMatch() ? 90000 : 7000;
+        beginMatchmakingWait(token);
         const fallback = new Promise((resolve) => {
           state.fallbackTimer = window.setTimeout(() => resolve(null), searchTimeoutMs);
         });
       const onlineSearchPromise = waitForOnlineMatch(state.controller.signal, (ticket) => {
-        if (token === state.token) setMatchMeta(state.options, ticket);
+        if (token !== state.token) return;
+        setMatchMeta(state.options, ticket);
+        if (ticket?.ticketId && ticket.ticketId !== state.queueTicketId) {
+          state.queueTicketId = ticket.ticketId;
+          setSearchPresentation("Searching", "Your queue request is active. Looking for a compatible human opponent.");
+        }
       });
       state.onlineSearchPromise = onlineSearchPromise;
       const searchPromise = Promise.race([onlineSearchPromise, fallback]);
       state.searchPromise = searchPromise;
       void searchPromise.then(async (result) => {
           if (token !== state.token) return;
-          window.clearInterval(state.ticker);
-          state.ticker = 0;
+          stopSearchTimers();
           if (result?.match) {
             if (result.match.fallback) {
               void launchAiFallback(token);
@@ -40295,22 +40342,24 @@
                 return;
               }
               setSearchPresentation("Match issue", "The matched game could not be started. Cancel and try again.");
+              if (retry) retry.hidden = false;
             } catch (error) {
               // A server match must not silently turn into a different AI
               // game. Keep the dialog visible so the player can see the
               // failure and explicitly retry or cancel.
               setSearchPresentation("Match issue", error?.message || "The matched game could not be started. Cancel and try again.");
-              cancel?.focus({ preventScroll: true });
+              if (retry) retry.hidden = false;
+              (retry || cancel)?.focus({ preventScroll: true });
             }
             return;
           }
           void launchAiFallback(token);
         }).catch((error) => {
           if (token !== state.token) return;
-          window.clearInterval(state.ticker);
-          state.ticker = 0;
+          stopSearchTimers();
           setSearchPresentation("Search issue", error?.message || "Online matchmaking is temporarily unavailable. Cancel and try again.");
-          cancel?.focus({ preventScroll: true });
+          if (retry) retry.hidden = false;
+          (retry || cancel)?.focus({ preventScroll: true });
         }).finally(() => {
           if (state.searchPromise === searchPromise) state.searchPromise = null;
           if (state.onlineSearchPromise === onlineSearchPromise) state.onlineSearchPromise = null;
@@ -40366,6 +40415,11 @@
         const trigger = state.returnFocus;
         await closeSearch({ restoreFocus: false });
         openSetup(trigger);
+      });
+      retry?.addEventListener("click", async () => {
+        if (overlay.hidden) return;
+        await closeSearch({ restoreFocus: false });
+        openSearch();
       });
       setup.addEventListener("click", (event) => { if (event.target === setup) closeSetup(); });
       overlay.addEventListener("click", (event) => { if (event.target === overlay) closeSearch(); });
