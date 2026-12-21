@@ -135,11 +135,14 @@ function sandbox({ env = {}, registry = checkedInRegistry, files = {}, recordFix
     function localRequire(name) {
       if (name === "./e2e-approved-projects.json") return [...registry];
       if (name.startsWith("./")) return load(path.relative(root, path.resolve(path.dirname(absolute), name)));
-      if (name === "fs") return fakeFs;
-      if (name === "http" || name === "https") return fakeHttp;
-      if (name === "child_process") return fakeSubprocess;
+      // The workspace-only Playwright launcher uses explicit node: specifiers.
+      // Keep the offline tripwire effective by mapping those aliases to the
+      // same fakes instead of allowing the real filesystem or network.
+      if (name === "fs" || name === "node:fs") return fakeFs;
+      if (["http", "https", "node:http", "node:https"].includes(name)) return fakeHttp;
+      if (name === "child_process" || name === "node:child_process") return fakeSubprocess;
       if (name === "playwright") return { chromium: { launch: forbidden("subprocesses") } };
-      if (["path", "crypto", "os"].includes(name)) return require(name);
+      if (["path", "crypto", "os", "node:path", "node:crypto", "node:os"].includes(name)) return require(name.replace(/^node:/, ""));
       throw new Error(`Offline tripwire: unexpected module ${name}`);
     }
     localRequire.main = entry;
