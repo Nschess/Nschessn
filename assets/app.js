@@ -9249,7 +9249,7 @@
       const meta = document.getElementById("matchHistoryAccuracyMeta");
       if (!card || !chart || !meta) return;
       const history = matchReviews
-        .map((review) => ({ white: Number(review?.whiteAccuracy), black: Number(review?.blackAccuracy) }))
+        .map((review) => ({ white: Number(review?.whiteEngineEstimate), black: Number(review?.blackEngineEstimate) }))
         .filter((entry) => Number.isFinite(entry.white) && Number.isFinite(entry.black))
         .slice(0, 8)
         .reverse();
@@ -9284,7 +9284,7 @@
         createSvg("circle", { cx: history.length === 1 ? width / 2 : paddingX + (index / (history.length - 1)) * plotWidth, cy: paddingY + ((100 - entry.black) / 100) * plotHeight, r: 2.8, class: "match-history-chart-dot is-black" })
       ]);
       const title = createSvg("title");
-      title.textContent = `Accuracy by side across ${history.length} reviewed ${history.length === 1 ? "game" : "games"}. Latest: White ${Math.round(latest.white)}%, Black ${Math.round(latest.black)}%.`;
+      title.textContent = `Engine consistency estimate by side across ${history.length} fully analyzed ${history.length === 1 ? "game" : "games"}. Latest: White ${Math.round(latest.white)}%, Black ${Math.round(latest.black)}%.`;
       chart.replaceChildren(title, ...grid, whiteLine, blackLine, ...dots);
       chart.setAttribute("aria-label", title.textContent);
     }
@@ -18060,7 +18060,7 @@
         ? activeMatchReview
         : (Array.isArray(matchReviews) ? matchReviews.find((item) => item?.pgn === pgn) : null);
       const playerColor = coachPlayerColor === "b" ? "b" : "w";
-      const accuracy = playerColor === "b" ? review?.blackAccuracy : review?.whiteAccuracy;
+      const accuracy = playerColor === "b" ? review?.blackEngineEstimate : review?.whiteEngineEstimate;
       const losses = (review?.moves || [])
         .filter((move) => move?.color === playerColor && move?.engineVerified && Number.isFinite(Number(move.cpLoss)))
         .map((move) => Number(move.cpLoss));
@@ -20065,36 +20065,61 @@
       evalFill.style.setProperty("--engine-eval", String(percent));
     }
 
+    function hasStockfishMateScore(value) {
+      return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
+    }
+
+    function formatStockfishEval(scoreCp = 0, mate = null) {
+      if (hasStockfishMateScore(mate)) {
+        const value = Number(mate);
+        return `${value >= 0 ? "+" : "-"}M${Math.abs(value)}`;
+      }
+      const value = Number(scoreCp) || 0;
+      return `${value >= 0 ? "+" : "-"}${(Math.abs(value) / 100).toFixed(2)}`;
+    }
+
     function parseStockfishInfo(line) {
       if (!stockfishPending || !line.startsWith("info ")) return;
       const depthMatch = line.match(/\bdepth\s+(\d+)/);
+      const multiPvMatch = line.match(/\bmultipv\s+(\d+)/);
       const cpMatch = line.match(/\bscore\s+cp\s+(-?\d+)/);
       const mateMatch = line.match(/\bscore\s+mate\s+(-?\d+)/);
       const pvMatch = line.match(/\bpv\s+(.+)$/);
-      if (depthMatch) stockfishInfo.depth = Number(depthMatch[1]) || stockfishInfo.depth;
-      if (pvMatch) stockfishInfo.bestMove = pvMatch[1].split(/\s+/)[0];
-      stockfishPending.analysis = stockfishPending.analysis || {};
-      if (depthMatch) stockfishPending.analysis.depth = Number(depthMatch[1]) || stockfishPending.analysis.depth || 0;
+      const variationIndex = Math.max(1, Math.min(3, Number(multiPvMatch?.[1]) || 1));
+      const analysis = stockfishPending.analysis = stockfishPending.analysis || {};
+      const variations = Array.isArray(analysis.variations) ? analysis.variations : [];
+      const previous = variations[variationIndex - 1] || {};
+      const depth = Number(depthMatch?.[1]) || Number(previous.depth) || 0;
+      // Stockfish can emit older lines while it is widening the search. Keep
+      // the deepest complete variation for each MultiPV slot instead of
+      // accidentally replacing the primary line with an alternate one.
+      if (Number(previous.depth) > depth) return;
+      const variation = { ...previous, depth };
       if (pvMatch) {
-        stockfishPending.analysis.pv = pvMatch[1];
-        stockfishPending.analysis.bestMove = pvMatch[1].split(/\s+/)[0];
+        variation.pv = pvMatch[1];
+        variation.bestMove = pvMatch[1].split(/\s+/)[0] || variation.bestMove || "";
       }
       if (cpMatch) {
         const raw = Number(cpMatch[1]) || 0;
         const whiteCp = stockfishPending.side === "w" ? raw : -raw;
-        stockfishInfo.scoreCp = whiteCp;
-        stockfishInfo.evalText = `${whiteCp >= 0 ? "+" : "-"}${(Math.abs(whiteCp) / 100).toFixed(2)}`;
-        stockfishPending.analysis.scoreCp = whiteCp;
-        stockfishPending.analysis.evalText = stockfishInfo.evalText;
-        stockfishPending.analysis.mate = null;
+        variation.scoreCp = whiteCp;
+        variation.mate = null;
+        variation.evalText = formatStockfishEval(whiteCp);
       } else if (mateMatch) {
         const rawMate = Number(mateMatch[1]) || 0;
         const whiteMate = stockfishPending.side === "w" ? rawMate : -rawMate;
-        stockfishInfo.scoreCp = whiteMate > 0 ? 1000 : -1000;
-        stockfishInfo.evalText = `${whiteMate > 0 ? "+" : "-"}M${Math.abs(whiteMate)}`;
-        stockfishPending.analysis.scoreCp = stockfishInfo.scoreCp;
-        stockfishPending.analysis.evalText = stockfishInfo.evalText;
-        stockfishPending.analysis.mate = whiteMate;
+        variation.scoreCp = whiteMate > 0 ? 1000 : -1000;
+        variation.mate = whiteMate;
+        variation.evalText = formatStockfishEval(variation.scoreCp, whiteMate);
+      }
+      variations[variationIndex - 1] = variation;
+      analysis.variations = variations;
+      if (variationIndex === 1) {
+        Object.assign(analysis, variation);
+        stockfishInfo.depth = depth || stockfishInfo.depth;
+        stockfishInfo.bestMove = variation.bestMove || stockfishInfo.bestMove;
+        stockfishInfo.scoreCp = Number(variation.scoreCp) || 0;
+        stockfishInfo.evalText = variation.evalText || formatStockfishEval(stockfishInfo.scoreCp);
       }
       stockfishInfo.status = "Thinking...";
       scheduleEnginePanelUpdate();
@@ -20146,8 +20171,9 @@
         stockfishInfo.status = "Engine ready";
         stockfishInfo.lastMoveSource = best && best !== "(none)" ? "stockfish" : "";
         scheduleEnginePanelUpdate();
+        const primary = pending.analysis?.variations?.[0] || {};
         pending.resolve(pending.purpose === "review"
-          ? { ...(pending.analysis || {}), bestMove: best && best !== "(none)" ? best : pending.analysis?.bestMove || "", fen: pending.fen }
+          ? { ...(pending.analysis || {}), ...primary, bestMove: best && best !== "(none)" ? best : primary.bestMove || pending.analysis?.bestMove || "", fen: pending.fen }
           : best);
         scheduleStockfishIdleRelease();
       }
@@ -20404,7 +20430,10 @@
         depth: deep ? (lowPerformance ? 7 : 10) : lowPerformance ? 3 : 5,
         movetime: deep ? (lowPerformance ? 280 : 520) : lowPerformance ? 60 : 110,
         nodes: deep ? (lowPerformance ? 6000 : 14000) : lowPerformance ? 700 : 1600,
-        multipv: 1,
+        // Deep review uses one additional candidate line. Quick review stays
+        // single-PV so normal post-game feedback remains responsive on lower
+        // resource devices.
+        multipv: deep ? 2 : 1,
         hash: deep ? (lowPerformance ? 16 : 24) : 8,
         threads: 1,
         moveOverhead: 8,
@@ -20415,7 +20444,9 @@
       return { ...config, reviewMode: deep ? "deep" : "quick" };
     }
     async function analyzeFenWithStockfish(fen, config = getReviewAnalysisConfig("quick")) {
-      const cacheKey = `${fen}|d${config.depth}|t${config.movetime}|n${config.nodes}`;
+      // Version this key so an older single-PV cache entry cannot masquerade
+      // as a newer review with alternate engine lines or different strength.
+      const cacheKey = `review-v2|${fen}|d${config.depth}|t${config.movetime}|n${config.nodes}|m${config.multipv}|s${config.skill}|l${config.limitStrength ? 1 : 0}|e${config.uciElo}`;
       const cache = readReviewAnalysisCache();
       if (cache[cacheKey]) return cache[cacheKey];
       cancelStockfishSearch("Review analysis started");
@@ -21295,10 +21326,38 @@
       }
     }
 
-    function getReviewCpLoss(move, beforeCp = 0, afterCp = 0) {
+    function getReviewMateStatus(move = {}, beforeMate = null, afterMate = null) {
+      if (!hasStockfishMateScore(beforeMate) && !hasStockfishMateScore(afterMate)) return "";
+      const perspective = move.color === "b" ? -1 : 1;
+      const before = hasStockfishMateScore(beforeMate) ? Number(beforeMate) * perspective : null;
+      const after = hasStockfishMateScore(afterMate) ? Number(afterMate) * perspective : null;
+      if (before !== null && before > 0 && (after === null || after <= 0)) return "missed-win";
+      if (after !== null && after < 0 && (before === null || before >= 0)) return "walked-into-mate";
+      if (after !== null && after > 0 && (before === null || before <= 0)) return "found-mate";
+      return "";
+    }
+
+    function getReviewCpLoss(move, beforeCp = 0, afterCp = 0, beforeMate = null, afterMate = null) {
+      const mateStatus = getReviewMateStatus(move, beforeMate, afterMate);
+      // Mate distances are not centipawns. A missed win or a move allowing a
+      // forced mate is a decisive learning moment; otherwise do not invent a
+      // centipawn delta by comparing two different mate distances.
+      if (mateStatus === "missed-win" || mateStatus === "walked-into-mate") return 1000;
+      if (hasStockfishMateScore(beforeMate) || hasStockfishMateScore(afterMate)) return 0;
       const before = Number(beforeCp) || 0;
       const after = Number(afterCp) || 0;
       return Math.round(Math.max(0, move.color === "w" ? before - after : after - before));
+    }
+
+    function getReviewEngineEstimate(moves = []) {
+      const reviewedMoves = Array.isArray(moves) ? moves : [];
+      // This is a documented *engine-consistency estimate*, not a rating or
+      // win probability. It applies a smooth exponential penalty to average
+      // centipawn loss and is only shown when every move in the side's game
+      // received a completed Stockfish result.
+      if (!reviewedMoves.length || reviewedMoves.some((move) => !move?.engineVerified)) return null;
+      const averageLoss = reviewedMoves.reduce((sum, move) => sum + clampNumber(Number(move.cpLoss) || 0, 0, 1000), 0) / reviewedMoves.length;
+      return Math.round(clampNumber(100 * Math.exp(-averageLoss / 140), 0, 100));
     }
 
     function getReviewPhase(fen = "", ply = 0) {
@@ -21369,17 +21428,23 @@
       const analysis = review?.analysis || {};
       const depth = Math.max(0, Math.round(Number(analysis.averageDepth || analysis.requestedDepth) || 0));
       const mode = analysis.mode || "Quick engine";
-      if (!analysis.verifiedMoves) return `${mode} coverage limited`;
-      return `${mode} - depth ${depth || "--"}`;
+      const verified = Math.max(0, Number(analysis.verifiedMoves) || 0);
+      const total = Math.max(0, Number(analysis.totalMoves) || 0);
+      if (!verified) return `${mode} coverage unavailable`;
+      const lines = Math.max(1, Number(analysis.multiPv) || 1);
+      const coverage = total ? `${verified}/${total} positions` : `${verified} positions`;
+      return `${mode} · depth ${depth || "--"} · ${coverage}${lines > 1 ? ` · ${lines} lines` : ""}`;
     }
 
-    function classifyReviewMove({ move = {}, index = 0, cpLoss = 0, bestMove = null, legalCount = 0, opening = "Opening started", engineVerified = false, tactic = "" } = {}) {
+    function classifyReviewMove({ move = {}, index = 0, cpLoss = 0, bestMove = null, legalCount = 0, opening = "Opening started", engineVerified = false, tactic = "", mateStatus = "" } = {}) {
       const actualUci = moveToReviewUci(move);
       const bestUci = moveToReviewUci(bestMove || {});
       if (legalCount <= 1) return "Forced";
       if (move.san?.includes("#")) return "Brilliant";
       if (index < 8 && opening !== "Opening started" && (!engineVerified || cpLoss < 55)) return "Opening Book";
       if (!engineVerified) return "Good";
+      if (mateStatus === "missed-win") return "Missed Win";
+      if (mateStatus === "walked-into-mate") return "Blunder";
       if (engineVerified && bestUci && actualUci === bestUci) {
         return /fork|skewer|discovered attack|sacrifice|mate threat/.test(tactic) ? "Brilliant" : move.captured || move.san?.includes("+") || move.promotion ? "Best" : "Excellent";
       }
@@ -21495,8 +21560,11 @@
       return "safe improvement";
     }
 
-    function buildReviewExplanation(move = {}, label = "Good", cpLoss = 0, best = "", pv = "", tactic = "safe improvement") {
+    function buildReviewExplanation(move = {}, label = "Good", cpLoss = 0, best = "", pv = "", tactic = "safe improvement", mateStatus = "") {
       if (label === "Opening Book") return `Known opening idea. You followed the plan: center, development, and king safety.`;
+      if (mateStatus === "found-mate") return `Stockfish sees a forced mate after this move. Replay the principal variation to verify each forcing reply.`;
+      if (mateStatus === "missed-win") return `Stockfish found a forced mate before this move. ${best ? `The winning line began with ${best}.` : "Look for checks first."}`;
+      if (mateStatus === "walked-into-mate") return `This move allows a forced mate. ${best ? `A safer continuation began with ${best}.` : "Check the opponent's forcing moves before committing."}`;
       if (label === "Brilliant") return `Power move. This creates a forcing ${tactic} and leaves the opponent with no easy escape.`;
       if (label === "Best") return `Best move. It matches the engine's first choice and keeps the pressure.`;
       if (label === "Forced") return `Forced move. There was only one legal way to continue.`;
@@ -21588,8 +21656,6 @@
       const finalFen = sourceGame.fen();
       const finalPgn = sourceGame.pgn();
       const opening = getReviewOpeningName(moves.map((move) => move.san));
-      const whiteLosses = [];
-      const blackLosses = [];
       const expectedSearches = Math.max(1, moves.length + 1);
       const expectedSearchMs = Math.max(150, Number(analysisConfig.movetime) || 0) + 180;
       const startedAt = Date.now();
@@ -21635,13 +21701,29 @@
         const bestMove = engineDataReady ? getMoveFromFenUci(fenBefore, before.bestMove) : null;
         const engineVerified = Boolean(engineDataReady && bestMove);
         const pv = engineVerified ? pvUciToSan(fenBefore, before.pv || before.bestMove) : "";
-        const cpLoss = engineVerified ? getReviewCpLoss(move, before?.scoreCp, after?.scoreCp) : 0;
+        const mateStatus = engineVerified ? getReviewMateStatus(move, before?.mate, after?.mate) : "";
+        const cpLoss = engineVerified ? getReviewCpLoss(move, before?.scoreCp, after?.scoreCp, before?.mate, after?.mate) : 0;
         const tactic = detectReviewTactic(move, fenBefore, bestMove);
-        const label = classifyReviewMove({ move, index, cpLoss, bestMove, legalCount, opening, engineVerified, tactic });
+        const label = classifyReviewMove({ move, index, cpLoss, bestMove, legalCount, opening, engineVerified, tactic, mateStatus });
         const bestSan = bestMove?.san || "";
-        const explanation = buildReviewExplanation(move, label, cpLoss, bestSan, pv, tactic);
-        if (engineVerified && move.color === "w") whiteLosses.push(cpLoss);
-        else if (engineVerified) blackLosses.push(cpLoss);
+        const alternatives = engineVerified
+          ? (Array.isArray(before?.variations) ? before.variations : []).slice(1, 3).map((variation) => {
+            const alternativeMove = getMoveFromFenUci(fenBefore, variation?.bestMove);
+            if (!alternativeMove) return null;
+            return {
+              best: alternativeMove.san,
+              from: alternativeMove.from,
+              to: alternativeMove.to,
+              promotion: alternativeMove.promotion || "",
+              evalText: variation.evalText || "--",
+              pvUci: String(variation.pv || variation.bestMove || ""),
+              pv: pvUciToSan(fenBefore, variation.pv || variation.bestMove),
+              depth: Number(variation.depth) || 0,
+              mate: hasStockfishMateScore(variation.mate) ? Number(variation.mate) : null
+            };
+          }).filter(Boolean)
+          : [];
+        const explanation = buildReviewExplanation(move, label, cpLoss, bestSan, pv, tactic, mateStatus);
         reviewed.push({
           ply: index + 1,
           moveNumber: Math.ceil((index + 1) / 2),
@@ -21658,14 +21740,18 @@
           engineVerified,
           evalBefore: engineVerified ? clampNumber(50 + (Number(before?.scoreCp) || 0) / 20, 5, 95) : 50,
           evalBeforeText: engineVerified ? before.evalText : "--",
+          mateBefore: engineVerified && hasStockfishMateScore(before?.mate) ? Number(before.mate) : null,
           eval: engineVerified ? clampNumber(50 + (Number(after?.scoreCp) || 0) / 20, 5, 95) : 50,
           evalText: engineVerified ? after.evalText : "--",
+          mateAfter: engineVerified && hasStockfishMateScore(after?.mate) ? Number(after.mate) : null,
+          mateStatus,
           best: bestSan,
           bestFrom: bestMove?.from || "",
           bestTo: bestMove?.to || "",
           bestPromotion: bestMove?.promotion || "",
           pvUci: engineVerified ? String(before.pv || before.bestMove || "") : "",
           pv,
+          alternatives,
           tactic,
           explanation
         });
@@ -21673,11 +21759,10 @@
           await new Promise((resolve) => window.requestAnimationFrame(resolve));
         }
       }
-      const accuracyFromLosses = (losses) => {
-        if (!losses.length) return null;
-        const avg = losses.reduce((sum, loss) => sum + clampNumber(loss / 3, 0, 95), 0) / losses.length;
-        return Math.round(clampNumber(100 - avg, 0, 100));
-      };
+      const whiteMoves = reviewed.filter((move) => move.color === "w");
+      const blackMoves = reviewed.filter((move) => move.color === "b");
+      const whiteEngineEstimate = getReviewEngineEstimate(whiteMoves);
+      const blackEngineEstimate = getReviewEngineEstimate(blackMoves);
       const playerMoves = reviewed.filter((move) => move.color === getReviewPlayerColor());
       const mistakes = playerMoves.filter(isReviewLearningMove).sort((left, right) => getReviewMomentScore(right) - getReviewMomentScore(left));
       const mvp = playerMoves.find((move) => /Brilliant|Great|Best|Excellent/.test(move.label)) || playerMoves[0] || reviewed[0];
@@ -21698,13 +21783,21 @@
         fen: finalFen,
         pgn: finalPgn,
         moves: reviewed,
-        whiteAccuracy: accuracyFromLosses(whiteLosses),
-        blackAccuracy: accuracyFromLosses(blackLosses),
+        // Compatibility aliases retain the existing persisted shape. New UI
+        // reads the explicit engine-estimate fields and never displays an old
+        // partial-analysis value as an accuracy claim.
+        whiteAccuracy: whiteEngineEstimate,
+        blackAccuracy: blackEngineEstimate,
+        whiteEngineEstimate,
+        blackEngineEstimate,
         analysis: {
           requestedDepth: analysisConfig.depth,
           averageDepth,
           verifiedMoves,
           totalMoves: reviewed.length,
+          multiPv: analysisConfig.multipv,
+          whiteCoverage: `${whiteMoves.filter((move) => move.engineVerified).length}/${whiteMoves.length}`,
+          blackCoverage: `${blackMoves.filter((move) => move.engineVerified).length}/${blackMoves.length}`,
           mode: getReviewAnalysisModeLabel(analysisConfig.reviewMode)
         },
         provenance: normalizeReviewProvenance({ provenance }),
@@ -21829,7 +21922,7 @@
         setReviewDashboardText("reviewAccuracyBadge", "Quick score unavailable");
         const qualityBreakdown = document.getElementById("reviewQualityBreakdown");
         if (qualityBreakdown) qualityBreakdown.replaceChildren(createBookText("p", "review-quality-empty", "Move ratings appear after you play."));
-        document.getElementById("reviewPlayerScoreRing")?.setAttribute("aria-label", "Your accuracy is unavailable because no moves were played");
+        document.getElementById("reviewPlayerScoreRing")?.setAttribute("aria-label", "Your engine consistency estimate is unavailable because no moves were played");
         document.getElementById("reviewPerformanceRing")?.setAttribute("aria-label", "Performance score unavailable because no moves were played");
         return;
       }
@@ -21840,8 +21933,8 @@
       const playerRating = Math.max(400, Number(getLearnerGameRating()) || 400);
       const opponentRating = Math.max(400, Number(opponent?.rating || getCoachConfig()?.elo) || 400);
       const playerIsWhite = coachPlayerColor !== "b";
-      const playerAccuracy = playerIsWhite ? review.whiteAccuracy : review.blackAccuracy;
-      const opponentAccuracy = playerIsWhite ? review.blackAccuracy : review.whiteAccuracy;
+      const playerAccuracy = playerIsWhite ? review.whiteEngineEstimate : review.blackEngineEstimate;
+      const opponentAccuracy = playerIsWhite ? review.blackEngineEstimate : review.whiteEngineEstimate;
       const playerAccuracyText = Number.isFinite(playerAccuracy) ? `${playerAccuracy}%` : "--";
       const opponentAccuracyText = Number.isFinite(opponentAccuracy) ? `${opponentAccuracy}%` : "--";
       const result = String(review.summary?.result || "Game complete.");
@@ -21879,7 +21972,7 @@
       if (scoreRing) {
         const score = Number.isFinite(playerAccuracy) ? clampNumber(playerAccuracy, 0, 100) : 0;
         scoreRing.style.setProperty("--review-score", `${score}%`);
-        scoreRing.setAttribute("aria-label", Number.isFinite(playerAccuracy) ? `Your accuracy: ${playerAccuracy}%` : "Your accuracy is unavailable");
+        scoreRing.setAttribute("aria-label", Number.isFinite(playerAccuracy) ? `Your engine consistency estimate: ${playerAccuracy}%` : "Your engine consistency estimate is unavailable");
       }
 
       const playerMoves = review.moves.filter((move) => move.color === (playerIsWhite ? "w" : "b"));
@@ -21890,14 +21983,12 @@
       ];
       const phaseScore = (moves) => {
         const verified = moves.filter((move) => move.engineVerified);
-        if (!verified.length) return null;
-        const averageLoss = verified.reduce((sum, move) => sum + clampNumber(Number(move.cpLoss) || 0, 0, 300), 0) / verified.length;
-        return Math.round(clampNumber(100 - averageLoss / 3, 0, 100));
+        return verified.length === moves.length ? getReviewEngineEstimate(verified) : null;
       };
       const phaseScores = phaseGroups.map(([, moves]) => phaseScore(moves));
       const verifiedPlayerMoves = playerMoves.filter((move) => move.engineVerified);
       const tacticalErrors = verifiedPlayerMoves.filter((move) => /Inaccuracy|Mistake|Blunder|Missed Win/.test(move.label)).length;
-      const tacticsScore = verifiedPlayerMoves.length
+      const tacticsScore = verifiedPlayerMoves.length === playerMoves.length && playerMoves.length
         ? Math.round(clampNumber(100 - (tacticalErrors / verifiedPlayerMoves.length) * 60, 0, 100))
         : null;
       const knownPhaseScores = phaseScores.filter(Number.isFinite);
@@ -21915,9 +22006,9 @@
               : "Useful lessons found";
       const performanceNote = Number.isFinite(performanceScore)
         ? bestPhaseIndex >= 0
-          ? `Quick estimate. Your best phase: ${phaseGroups[bestPhaseIndex][0]}.`
-          : "Quick estimate based on the moves the engine could evaluate."
-        : "The engine did not return enough data for phase scores.";
+          ? `Engine consistency estimate. Best phase: ${phaseGroups[bestPhaseIndex][0]}. Not a rating or win probability.`
+          : "Engine consistency estimate. Not a rating or win probability."
+        : "Complete engine coverage is required before scores are shown.";
       setReviewDashboardText("reviewPerformanceScore", Number.isFinite(performanceScore) ? String(performanceScore) : "--");
       setReviewDashboardText("reviewPerformanceLabel", performanceLabel);
       setReviewDashboardText("reviewPerformanceNote", performanceNote);
@@ -21930,7 +22021,7 @@
       if (performanceRing) {
         const score = Number.isFinite(performanceScore) ? clampNumber(performanceScore, 0, 100) : 0;
         performanceRing.style.setProperty("--review-performance", `${score}%`);
-        performanceRing.setAttribute("aria-label", Number.isFinite(performanceScore) ? `Overall performance: ${performanceScore} out of 100` : "Overall performance is unavailable");
+        performanceRing.setAttribute("aria-label", Number.isFinite(performanceScore) ? `Engine consistency estimate: ${performanceScore} out of 100` : "Engine consistency estimate is unavailable");
       }
 
       const totalMoves = playerMoves.length;
@@ -22017,10 +22108,14 @@
         : `${reliableMoves}/${playerMoves.length || 0} of your moves were reliable in this ${provenance.source === "server-authoritative" ? "server-synced game" : "local game"}. Turn this clue into a habit.`;
     }
 
-    function cancelActiveReviewAnalysis(reason = "Review closed") {
+    function cancelActiveReviewAnalysis(reason = "Review closed", { releaseWorker = false } = {}) {
       reviewAnalysisToken += 1;
       activeReviewAnalysisPgn = "";
       if (stockfishPending?.purpose === "review") cancelStockfishSearch(reason);
+      // Post-game analysis does not need to keep a WASM worker warm after the
+      // player leaves Review. Never terminate a worker while an AI move is in
+      // progress or while another Stockfish request owns it.
+      if (releaseWorker && !coachThinking && !stockfishPending) releaseStockfishWorker();
     }
 
     function setReviewDockTab(nextTab, focusTab = false) {
@@ -22177,7 +22272,7 @@
       // Leaving Review transfers ownership to the destination route.  A
       // late Stockfish result must not repaint the next screen or repopulate
       // a review that the player has already abandoned.
-      cancelActiveReviewAnalysis("Review route changed");
+      cancelActiveReviewAnalysis("Review route changed", { releaseWorker: true });
       clearAllAnalysisOverlays();
       window.clearInterval(reviewReplayTimer);
       reviewReplayTimer = 0;
@@ -22197,7 +22292,7 @@
       const returnFocus = reviewReturnFocus;
       const returnScrollY = reviewEntryScrollY;
       reviewReturnFocus = null;
-      cancelActiveReviewAnalysis();
+      cancelActiveReviewAnalysis("Review closed", { releaseWorker: true });
       window.clearInterval(reviewReplayTimer);
       reviewReplayTimer = 0;
       stopReviewBestLineReplay();
@@ -22291,11 +22386,11 @@
       updateReviewEvalRail(active);
       document.getElementById("reviewSummaryLine").textContent = `${provenance.label} · ${review.summary.opening} - one move at a time.`;
       const playerIsWhite = coachPlayerColor !== "b";
-      const playerAccuracy = playerIsWhite ? review.whiteAccuracy : review.blackAccuracy;
-      const opponentAccuracy = playerIsWhite ? review.blackAccuracy : review.whiteAccuracy;
+      const playerAccuracy = playerIsWhite ? review.whiteEngineEstimate : review.blackEngineEstimate;
+      const opponentAccuracy = playerIsWhite ? review.blackEngineEstimate : review.whiteEngineEstimate;
       const accuracyText = Number.isFinite(playerAccuracy) && Number.isFinite(opponentAccuracy)
-        ? "You " + playerAccuracy + "% · Opponent " + opponentAccuracy + "%"
-        : "Accuracy pending";
+        ? "Engine estimate · You " + playerAccuracy + "% · Opponent " + opponentAccuracy + "%"
+        : "Engine estimate pending";
       const atLatestPosition = reviewReplayIndex >= review.moves.length - 1 && reviewCompareMode === "your";
       const positionLabel = atLatestPosition ? "Final recorded position" : "Historical position";
       document.getElementById("reviewAccuracyBadge").textContent = `${positionLabel} · Move ${reviewReplayIndex + 1}/${review.moves.length} - ${accuracyText}`;
@@ -22314,7 +22409,15 @@
       setReviewDashboardText("reviewEngineConfidence", `${confidence} · ${provenance.note}`);
       if (qualityBadge && active) qualityBadge.textContent = `${meta.icon} ${active.label}`;
       const evalBadge = document.getElementById("reviewEvalBadge");
-      if (evalBadge && active) evalBadge.textContent = active.cpLoss ? `Eval change: -${active.cpLoss} cp` : "Eval steady";
+      if (evalBadge && active) {
+        evalBadge.textContent = active.mateStatus === "missed-win"
+          ? "Forced mate missed"
+          : active.mateStatus === "walked-into-mate"
+            ? "Forced mate allowed"
+            : active.mateStatus === "found-mate"
+              ? "Forced mate found"
+              : active.cpLoss ? `Eval change: -${active.cpLoss} cp` : "Eval steady";
+      }
       const focusMove = document.getElementById("reviewFocusMove");
       if (focusMove && active) focusMove.textContent = `${active.ply}. ${active.san}`;
       const focusSummary = document.getElementById("reviewFocusSummary");
@@ -22330,6 +22433,11 @@
           `Theme: ${active.tactic || "position awareness"}`,
           active.engineVerified ? `Line: ${active.pv || active.best}` : "Engine line: unavailable"
         ];
+        (Array.isArray(active.alternatives) ? active.alternatives : []).forEach((alternative, index) => {
+          if (!alternative?.best) return;
+          const detail = [alternative.evalText, alternative.pv].filter(Boolean).join(" · ");
+          chips.push(`Alternative ${index + 1}: ${alternative.best}${detail ? ` · ${detail}` : ""}`);
+        });
         focusMeta.replaceChildren(...chips.map((text) => createBookText("span", "", text)));
       }
       const keyRow = document.getElementById("reviewKeyMoments");

@@ -90,7 +90,7 @@ check("local review cannot settle canonical XP or rating", () => {
 });
 
 check("review analysis is cancellable on route changes", () => {
-  assert.match(navigation, /cancelActiveReviewAnalysis\("Review route changed"\)/);
+  assert.match(navigation, /cancelActiveReviewAnalysis\("Review route changed"(?:, \{ releaseWorker: true \})?\)/);
   assert.match(navigation, /reviewRequestedPgn = ""/);
   assert.match(navigation, /restoreGameReviewWorkspace/);
   assert.match(reviewBuilder, /if \(!isCurrent\(\)\) return null/);
