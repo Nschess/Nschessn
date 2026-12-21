@@ -3103,6 +3103,11 @@
     const puzzleBankVersion = "strict-stockfish-verified-v7";
 
     const realPuzzleStorageKey = "checkmateQuest.realPuzzles.v1";
+    // Anonymous trainer state contains only local puzzle ids and practice
+    // counters. Keep it outside authenticated account workspaces so the
+    // account-isolation startup guard cannot erase offline practice on reload.
+    // It is never merged into, or shown as, signed-in account progression.
+    const guestRealPuzzleStorageKey = "checkmateQuest.guestRealPuzzles.v1";
     const realPuzzleCollectionCacheKey = "checkmateQuest.realPuzzleCollection.v4";
     const puzzleRuntimeDebug = (() => {
       try {
@@ -3114,6 +3119,16 @@
     const realPuzzleDifficultyLevels = ["All", "Beginner", "Intermediate", "Advanced", "Expert", "Master"];
     const realPuzzleModes = ["Daily", "Trainer", "Rush", "Streak", "Battle"];
     const realPuzzleDifficultyAliases = { Easy: "Beginner", Medium: "Intermediate", Hard: "Advanced" };
+    const realPuzzleThemeFilters = Object.freeze({
+      all: { label: "All tactics", tags: [] },
+      fork: { label: "Forks / double attacks", tags: ["fork", "doubleattack"] },
+      pin: { label: "Pins", tags: ["pin"] },
+      skewer: { label: "Skewers", tags: ["skewer"] },
+      discovered: { label: "Discovered attacks", tags: ["discoveredattack", "discoveredcheck"] },
+      defense: { label: "Defensive tactics", tags: ["defensivemove"] },
+      mate: { label: "Checkmate patterns", tags: ["mate", "matein1", "matein2", "matein3", "backrankmate", "smotheredmate", "operamate"] },
+      endgame: { label: "Endgame tactics", tags: ["endgame", "pawnendgame", "rookendgame", "bishopendgame", "knightendgame"] }
+    });
     let puzzleCollectionReady = false;
     let realPuzzleCollectionSource = "data/puzzles.json";
     let realPuzzleBank = [];
@@ -5123,6 +5138,7 @@
     let savedRealPuzzleState = readRealPuzzleState();
     let realPuzzleMode = realPuzzleModes.includes(savedRealPuzzleState.mode) ? savedRealPuzzleState.mode : "Trainer";
     let realPuzzleDifficulty = realPuzzleDifficultyLevels.includes(savedRealPuzzleState.difficulty) ? savedRealPuzzleState.difficulty : "All";
+    let realPuzzleThemeFilter = realPuzzleThemeFilters[savedRealPuzzleState.themeFilter] ? savedRealPuzzleState.themeFilter : "all";
     let realPuzzleIndex = Math.max(0, Math.min(realPuzzleBank.length - 1, Number(savedRealPuzzleState.index) || 0));
     let realPuzzleSolved = new Set(Array.isArray(savedRealPuzzleState.solved) ? savedRealPuzzleState.solved : []);
     let realPuzzleAchievementsUnlocked = new Set(Array.isArray(savedRealPuzzleState.achievements) ? savedRealPuzzleState.achievements : []);
@@ -5136,6 +5152,7 @@
     let realPuzzleRating = Math.max(600, Number(savedRealPuzzleState.rating) || 600);
     let realPuzzleRatingHistory = Array.isArray(savedRealPuzzleState.ratingHistory) ? savedRealPuzzleState.ratingHistory.slice(-100) : [];
     let realPuzzleRecentlyPlayed = Array.isArray(savedRealPuzzleState.recentlyPlayed) ? savedRealPuzzleState.recentlyPlayed.slice(-200) : [];
+    let realPuzzleMissed = new Set(Array.isArray(savedRealPuzzleState.missed) ? savedRealPuzzleState.missed.slice(-200) : []);
     let realPuzzleSeenByDifficulty = savedRealPuzzleState.seenByDifficulty && typeof savedRealPuzzleState.seenByDifficulty === "object"
       ? savedRealPuzzleState.seenByDifficulty
       : {};
@@ -6158,6 +6175,7 @@
       savedRealPuzzleState = readRealPuzzleState();
       realPuzzleMode = realPuzzleModes.includes(savedRealPuzzleState.mode) ? savedRealPuzzleState.mode : "Trainer";
       realPuzzleDifficulty = realPuzzleDifficultyLevels.includes(savedRealPuzzleState.difficulty) ? savedRealPuzzleState.difficulty : "All";
+      realPuzzleThemeFilter = realPuzzleThemeFilters[savedRealPuzzleState.themeFilter] ? savedRealPuzzleState.themeFilter : "all";
       realPuzzleIndex = Math.max(0, Math.min(realPuzzleBank.length - 1, Number(savedRealPuzzleState.index) || 0));
       realPuzzleSolved = new Set(Array.isArray(savedRealPuzzleState.solved) ? savedRealPuzzleState.solved : []);
       realPuzzleAchievementsUnlocked = new Set(Array.isArray(savedRealPuzzleState.achievements) ? savedRealPuzzleState.achievements : []);
@@ -6171,6 +6189,7 @@
       realPuzzleRating = Math.max(600, Number(savedRealPuzzleState.rating) || 600);
       realPuzzleRatingHistory = Array.isArray(savedRealPuzzleState.ratingHistory) ? savedRealPuzzleState.ratingHistory.slice(-100) : [];
       realPuzzleRecentlyPlayed = Array.isArray(savedRealPuzzleState.recentlyPlayed) ? savedRealPuzzleState.recentlyPlayed.slice(-200) : [];
+      realPuzzleMissed = new Set(Array.isArray(savedRealPuzzleState.missed) ? savedRealPuzzleState.missed.slice(-200) : []);
       realPuzzleSeenByDifficulty = savedRealPuzzleState.seenByDifficulty && typeof savedRealPuzzleState.seenByDifficulty === "object" ? savedRealPuzzleState.seenByDifficulty : {};
       gameStats = savedPuzzleState.gameStats && typeof savedPuzzleState.gameStats === "object" ? savedPuzzleState.gameStats : {};
       gameStats = {
@@ -8960,6 +8979,7 @@
       if (!daily && isAuthenticatedDailyPuzzle()) invalidateDailyPuzzleOperation({ view: true });
       realPuzzleMode = daily ? "Daily" : "Trainer";
       realPuzzleDifficulty = daily ? "All" : getRealPuzzleDifficultyForPlan(plan);
+      realPuzzleThemeFilter = daily ? "all" : getRealPuzzleThemeFilterForPlan(plan);
       if (daily && isApplicationAuthenticated()) {
         invalidateDailyPuzzleOperation({ view: true });
         realPuzzleIndex = 0;
@@ -29238,6 +29258,7 @@
         index: 0,
         mode: "Trainer",
         difficulty: "All",
+        themeFilter: "all",
         solved: [],
         achievements: [],
         bestSeconds: 0,
@@ -29250,18 +29271,24 @@
         rating: 600,
         ratingHistory: [],
         recentlyPlayed: [],
+        missed: [],
         seenByDifficulty: {}
       };
-      const state = readJsonStorage(realPuzzleStorageKey, fallback);
+      const state = readJsonStorage(getRealPuzzleStateStorageKey(), fallback);
       if (state && typeof state === "object" && realPuzzleDifficultyAliases[state.difficulty]) state.difficulty = realPuzzleDifficultyAliases[state.difficulty];
       return state && typeof state === "object" ? { ...fallback, ...state } : fallback;
     }
 
+    function getRealPuzzleStateStorageKey() {
+      return activeAccountWorkspaceId ? realPuzzleStorageKey : guestRealPuzzleStorageKey;
+    }
+
     function saveRealPuzzleState() {
-      writeJsonStorage(realPuzzleStorageKey, {
+      writeJsonStorage(getRealPuzzleStateStorageKey(), {
         index: realPuzzleIndex,
         mode: realPuzzleMode,
         difficulty: realPuzzleDifficulty,
+        themeFilter: realPuzzleThemeFilter,
         solved: [...realPuzzleSolved],
         achievements: [...realPuzzleAchievementsUnlocked],
         bestSeconds: realPuzzleBestSeconds,
@@ -29274,6 +29301,7 @@
         rating: realPuzzleRating,
         ratingHistory: realPuzzleRatingHistory.slice(-100),
         recentlyPlayed: realPuzzleRecentlyPlayed.slice(-200),
+        missed: [...realPuzzleMissed].slice(-200),
         seenByDifficulty: realPuzzleSeenByDifficulty
       });
       saveProgressSnapshot("real puzzles");
@@ -29285,6 +29313,37 @@
 
     function getRealPuzzleThemes(puzzle) {
       return Array.isArray(puzzle?.themes) && puzzle.themes.length ? puzzle.themes : [puzzle?.theme || "Tactic"];
+    }
+
+    function getRealPuzzleThemeFilter(key = realPuzzleThemeFilter) {
+      return realPuzzleThemeFilters[key] || realPuzzleThemeFilters.all;
+    }
+
+    function getActiveRealPuzzleThemeFilter() {
+      return realPuzzleMode === "Daily" ? "all" : realPuzzleThemeFilter;
+    }
+
+    function normalizeRealPuzzleTheme(theme) {
+      return String(theme || "").replace(/[^a-z0-9]/gi, "").toLowerCase();
+    }
+
+    function matchesRealPuzzleThemeFilter(puzzle, filterKey = getActiveRealPuzzleThemeFilter()) {
+      const filter = getRealPuzzleThemeFilter(filterKey);
+      if (!filter.tags.length) return true;
+      const themes = getRealPuzzleThemes(puzzle).map(normalizeRealPuzzleTheme);
+      return filter.tags.some((tag) => themes.includes(tag));
+    }
+
+    function getRealPuzzleThemeFilterForPlan(plan = "") {
+      const value = String(plan).toLowerCase();
+      if (/fork|double attack/.test(value)) return "fork";
+      if (/pin/.test(value)) return "pin";
+      if (/skewer/.test(value)) return "skewer";
+      if (/discovered/.test(value)) return "discovered";
+      if (/defen[cs]|resource/.test(value)) return "defense";
+      if (/mate|checkmate/.test(value)) return "mate";
+      if (/endgame/.test(value)) return "endgame";
+      return "all";
     }
 
     function getRealPuzzlePositionKey(puzzle) {
@@ -29315,6 +29374,7 @@
         sourceArray: realPuzzleCollectionSource,
         source: puzzle?.source || "built-in",
         tier: realPuzzleDifficulty,
+        focus: getRealPuzzleThemeFilter(getActiveRealPuzzleThemeFilter()).label,
         puzzleId: puzzle?.id || "",
         fen: getRealPuzzlePositionKey(puzzle),
         solution: (puzzle?.moves || []).join(" "),
@@ -29335,7 +29395,8 @@
     }
 
     function getRealPuzzleIndexes() {
-      const cacheKey = `${realPuzzleMode}|${realPuzzleDifficulty}|${realPuzzleBank.length}|${realPuzzleValidIndexes.length}|${realPuzzleInvalidIndexes.size}`;
+      const activeThemeFilter = getActiveRealPuzzleThemeFilter();
+      const cacheKey = `${realPuzzleMode}|${realPuzzleDifficulty}|${activeThemeFilter}|${realPuzzleBank.length}|${realPuzzleValidIndexes.length}|${realPuzzleInvalidIndexes.size}`;
       const cached = realPuzzleIndexCache.get(cacheKey);
       if (cached) return cached;
       const sourceIndexes = realPuzzleValidIndexes.length ? realPuzzleValidIndexes : realPuzzleBank.map((_, index) => index);
@@ -29343,7 +29404,10 @@
       const indexes = sourceIndexes
         .map((index) => {
           const puzzle = realPuzzleBank[index];
-          return realPuzzleDifficulty === "All" || getRealPuzzleDifficulty(puzzle) === realPuzzleDifficulty ? index : -1;
+          return (realPuzzleDifficulty === "All" || getRealPuzzleDifficulty(puzzle) === realPuzzleDifficulty)
+            && matchesRealPuzzleThemeFilter(puzzle, activeThemeFilter)
+            ? index
+            : -1;
         })
         .filter((index) => {
           if (index < 0) return false;
@@ -29636,7 +29700,7 @@
         moves,
         side: item.side || "",
         primer: Boolean(item.primer),
-        hints: Array.isArray(item.hints) && item.hints.length ? item.hints.slice(0, 3) : ["Find forcing moves.", "Check, capture, threat.", `Line starts: ${moves[0] || "best move"}.`],
+        hints: Array.isArray(item.hints) && item.hints.length ? item.hints.slice(0, 2) : ["Find forcing moves.", "Compare checks, captures, and threats before committing."],
         note: item.note || item.explanation || item.description || "Each move keeps the pressure on until the idea is complete."
       };
     }
@@ -29663,7 +29727,7 @@
         moves,
         side: item.side || "",
         primer: Boolean(item.primer),
-        hints: Array.isArray(item.hints) && item.hints.length ? item.hints.slice(0, 3) : ["Find forcing moves.", "Check, capture, threat.", `Line starts: ${moves[0] || "best move"}.`],
+        hints: Array.isArray(item.hints) && item.hints.length ? item.hints.slice(0, 2) : ["Find forcing moves.", "Compare checks, captures, and threats before committing."],
         note: item.note || item.explanation || "Each move keeps the pressure on until the idea is complete."
       };
     }
@@ -30052,7 +30116,7 @@
     function chooseRandomRealPuzzle() {
       const indexes = getRealPuzzleIndexes();
       if (indexes.length <= 1) return indexes[0] || 0;
-      const difficultyKey = realPuzzleDifficulty === "All" ? "all" : realPuzzleDifficulty.toLowerCase();
+      const difficultyKey = `${realPuzzleDifficulty === "All" ? "all" : realPuzzleDifficulty.toLowerCase()}:${getActiveRealPuzzleThemeFilter()}`;
       const solved = indexes.filter((index) => realPuzzleSolved.has(realPuzzleBank[index]?.id));
       const candidates = solved.length < indexes.length
         ? indexes.filter((index) => !realPuzzleSolved.has(realPuzzleBank[index]?.id))
@@ -30092,6 +30156,32 @@
         ?? 0;
     }
 
+    function getMissedRealPuzzleIndexes() {
+      const indexes = getRealPuzzleIndexes();
+      return indexes.filter((index) => realPuzzleMissed.has(realPuzzleBank[index]?.id));
+    }
+
+    function reviewMissedRealPuzzles() {
+      if (isAuthenticatedDailyPuzzle()) return;
+      const missed = getMissedRealPuzzleIndexes();
+      if (!missed.length) {
+        document.getElementById("realPuzzleFeedback").textContent = "No missed puzzles in this focus yet. Keep calculating one move at a time.";
+        return;
+      }
+      const current = missed.indexOf(realPuzzleIndex);
+      realPuzzleIndex = missed[current >= 0 ? (current + 1) % missed.length : 0];
+      renderRealPuzzle();
+      document.getElementById("realPuzzleFeedback").textContent = "Review mode: revisit a puzzle you missed and try the verified line again.";
+    }
+
+    function renderRealPuzzleReviewControl() {
+      const reviewMissed = document.getElementById("realPuzzleReviewMissed");
+      if (!reviewMissed) return;
+      const missedCount = getMissedRealPuzzleIndexes().length;
+      reviewMissed.disabled = !missedCount || realPuzzleMode === "Daily";
+      reviewMissed.textContent = missedCount ? `Review missed (${missedCount})` : "Review missed";
+    }
+
     function getRealPuzzleProgress() {
       const indexes = getRealPuzzleIndexes();
       return {
@@ -30121,6 +30211,7 @@
         realPuzzleIndex = chooseNextUnsolvedRealPuzzle();
         renderRealPuzzle();
       },
+      reviewMissed() { reviewMissedRealPuzzles(); },
       advance() {
         if (isAuthenticatedDailyPuzzle()) return;
         realPuzzleIndex = realPuzzleMode === "Streak" ? chooseNextUnsolvedRealPuzzle() : chooseRandomRealPuzzle();
@@ -30321,6 +30412,27 @@
       syncRealPuzzleAnalysisControls();
     }
 
+    function renderRealPuzzleTransparency(puzzle = realPuzzleBank[realPuzzleIndex]) {
+      const source = document.getElementById("realPuzzleSource");
+      const storage = document.getElementById("realPuzzleStorage");
+      const validation = document.getElementById("realPuzzleValidation");
+      if (!source || !storage || !validation) return;
+      if (isAuthenticatedDailyPuzzle()) {
+        source.textContent = "Verified Daily Puzzle — server-assigned and checked one move at a time.";
+        storage.textContent = "Daily completion is server verified; its solution is not kept in this local trainer.";
+        validation.textContent = "Server verified";
+        return;
+      }
+      const suppliedByLichess = /lichess/i.test(`${realPuzzleCollectionSource} ${puzzle?.source || ""}`);
+      source.textContent = suppliedByLichess
+        ? "Local Lichess puzzle collection (CC0) — source ratings describe positions, not your account."
+        : "Built-in local puzzle essentials — position labels describe the challenge, not your account.";
+      storage.textContent = isApplicationAuthenticated()
+        ? "Trainer history, practice score, and review list stay on this device. Signed-in Daily progress is separate."
+        : "Trainer history, practice score, and review list stay on this device; sign-in is not required.";
+      validation.textContent = realPuzzleValidationErrors.length ? "Rules retrying" : "Rules checked";
+    }
+
     function renderRealPuzzle() {
       if (!document.getElementById("realPuzzleBoard")) return;
       // A new/loading puzzle starts with a clean calculation canvas.  Normal
@@ -30337,10 +30449,12 @@
         }
         const runtime = dailyServerRuntime;
         document.querySelectorAll("[data-real-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.realMode === "Daily")));
-        ["realPuzzleSelect", "realPuzzlePrev", "realPuzzleNext", "realPuzzleRandom", "realPuzzleNextUnsolved"].forEach((id) => {
+        ["realPuzzleSelect", "realPuzzlePrev", "realPuzzleNext", "realPuzzleRandom", "realPuzzleNextUnsolved", "realPuzzleReviewMissed"].forEach((id) => {
           const control = document.getElementById(id);
           if (control) control.disabled = true;
         });
+        document.querySelectorAll("[data-real-theme]").forEach((button) => { button.disabled = true; });
+        renderRealPuzzleTransparency();
         document.getElementById("realPuzzleDifficulty").textContent = `${runtime.difficulty} · server assigned`;
         document.getElementById("realPuzzleSide").textContent = `${realPuzzleSide === "w" ? "White" : "Black"} to move`;
         document.getElementById("realPuzzleTheme").textContent = runtime.theme;
@@ -30361,10 +30475,11 @@
         renderRealPuzzleBoard();
         return;
       }
-      ["realPuzzleSelect", "realPuzzlePrev", "realPuzzleNext", "realPuzzleRandom", "realPuzzleNextUnsolved"].forEach((id) => {
+      ["realPuzzleSelect", "realPuzzlePrev", "realPuzzleNext", "realPuzzleRandom", "realPuzzleNextUnsolved", "realPuzzleReviewMissed"].forEach((id) => {
         const control = document.getElementById(id);
         if (control) control.disabled = false;
       });
+      document.querySelectorAll("[data-real-theme]").forEach((button) => { button.disabled = realPuzzleMode === "Daily"; });
       if (!CoachChess && realPuzzleBank[realPuzzleIndex]?.fen) {
         const feedback = document.getElementById("realPuzzleFeedback");
         if (feedback) feedback.textContent = "Position loaded. Puzzle rules are reconnecting; the board will unlock automatically.";
@@ -30399,7 +30514,11 @@
       document.querySelectorAll("[data-real-difficulty]").forEach((button) => {
         button.setAttribute("aria-pressed", String(button.dataset.realDifficulty === realPuzzleDifficulty));
       });
-      document.getElementById("realPuzzleDifficulty").textContent = `${getRealPuzzleDifficulty(puzzle)} ${puzzle.rating}`;
+      document.querySelectorAll("[data-real-theme]").forEach((button) => {
+        button.setAttribute("aria-pressed", String(button.dataset.realTheme === getActiveRealPuzzleThemeFilter()));
+      });
+      renderRealPuzzleTransparency(puzzle);
+      document.getElementById("realPuzzleDifficulty").textContent = `${getRealPuzzleDifficulty(puzzle)} · source ${puzzle.rating}`;
       document.getElementById("realPuzzleSide").textContent = `${realPuzzleSide === "w" ? "White" : "Black"} to move`;
       document.getElementById("realPuzzleTheme").textContent = getRealPuzzleThemes(puzzle).join(" / ");
       document.getElementById("realPuzzleCounter").textContent = getRealPuzzlePositionLabel();
@@ -30411,9 +30530,11 @@
       document.getElementById("realPuzzleStreak").textContent = `${realPuzzleStreak}/${realPuzzleBestStreak}`;
       document.getElementById("realPuzzleRating").textContent = String(realPuzzleRating);
       document.getElementById("realPuzzleRecommend").textContent = getRealPuzzleRecommendation();
+      renderRealPuzzleReviewControl();
       document.getElementById("realPuzzleTitle").textContent = puzzle.title;
       document.getElementById("realPuzzlePrompt").textContent = puzzle.prompt;
       document.getElementById("realPuzzleHint").textContent = puzzle.note || "Use a hint when you want a gentle nudge.";
+      document.getElementById("realPuzzleHintButton").textContent = "Hint";
       scheduleRealPuzzlePrefetch();
       const modeNote = {
         Daily: "Daily puzzle: one focused win today.",
@@ -30557,6 +30678,13 @@
         realPuzzleAttempts += 1;
         realPuzzleFailed += 1;
         realPuzzleStreak = 0;
+        const missedPuzzleId = realPuzzleBank[realPuzzleIndex]?.id;
+        if (missedPuzzleId) {
+          realPuzzleMissed.delete(missedPuzzleId);
+          realPuzzleMissed.add(missedPuzzleId);
+          if (realPuzzleMissed.size > 200) realPuzzleMissed = new Set([...realPuzzleMissed].slice(-200));
+        }
+        renderRealPuzzleReviewControl();
         if (isApplicationAuthenticated()) {
           const dailyActivity = realPuzzleMode === "Daily";
           const eventKey = `puzzle:${dailyActivity ? `daily:${getTodayKey()}:` : ""}${realPuzzleBank[realPuzzleIndex]?.id || "unknown"}:failure:${realPuzzleTransitionId}:${realPuzzleMistakes}`;
@@ -30677,12 +30805,28 @@
       return false;
     }
 
+    function getRealPuzzleHintText(puzzle, step) {
+      const supplied = Array.isArray(puzzle?.hints) ? puzzle.hints[step - 1] : "";
+      if (step < 3 && supplied) return supplied;
+      const expected = getRealPuzzleEngineMove();
+      if (!expected) return puzzle?.note || "Use checks, captures, and threats to narrow the position.";
+      const pieceNames = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
+      const piece = pieceNames[expected.piece] || "piece";
+      return `Final hint: examine the ${piece} on ${expected.from}. Use Show solution when you want the verified continuation.`;
+    }
+
     function showRealPuzzleHint() {
       if (isAuthenticatedDailyPuzzle()) return;
       const puzzle = realPuzzleBank[realPuzzleIndex];
-      realPuzzleHintStep = Math.min(realPuzzleHintStep + 1, puzzle.hints.length);
-      document.getElementById("realPuzzleHint").textContent = puzzle.hints[realPuzzleHintStep - 1] || puzzle.note;
-      document.getElementById("realPuzzleFeedback").textContent = realPuzzleHintStep >= 3 ? `Full line: ${puzzle.moves.join(" ")}` : "Hint opened. Reward is a little smaller, but learning still counts.";
+      if (!puzzle) return;
+      const maximumHints = 3;
+      realPuzzleHintStep = Math.min(realPuzzleHintStep + 1, maximumHints);
+      document.getElementById("realPuzzleHint").textContent = getRealPuzzleHintText(puzzle, realPuzzleHintStep);
+      const finalHint = realPuzzleHintStep >= maximumHints;
+      document.getElementById("realPuzzleFeedback").textContent = finalHint
+        ? "Final hint shown. Use Show solution to watch the verified continuation."
+        : "Hint opened. Keep calculating the forcing line before revealing the solution.";
+      document.getElementById("realPuzzleHintButton").textContent = finalHint ? "Hints shown" : "Next hint";
       playAudioCue("hint");
     }
 
@@ -30693,7 +30837,7 @@
       const transitionId = realPuzzleTransitionId;
       setRealPuzzlePhase("Loading");
       realPuzzleReplaying = true;
-      document.getElementById("realPuzzleFeedback").textContent = "Replaying the winning idea.";
+      document.getElementById("realPuzzleFeedback").textContent = "Showing the verified solution.";
       playAudioCue("replay");
       renderRealPuzzleBoard();
       await wait(280);
@@ -30705,14 +30849,14 @@
         realPuzzleMoveSans.push(played.san);
         playPuzzleTone("correct");
         document.getElementById("realPuzzleMoves").textContent = realPuzzleMoveSans.join(" ");
-        document.getElementById("realPuzzleFeedback").textContent = `Replay ${realPuzzleStep}/${realPuzzleLine.length}: ${played.san}`;
+        document.getElementById("realPuzzleFeedback").textContent = `Solution ${realPuzzleStep}/${realPuzzleLine.length}: ${played.san}`;
         renderRealPuzzleBoard();
         await wait(520);
       }
       if (transitionId !== realPuzzleTransitionId) return;
       realPuzzleReplaying = false;
       setRealPuzzlePhase("Completed");
-      document.getElementById("realPuzzleFeedback").textContent = `Replay done. ${realPuzzleMoveSans.join(" ")}`;
+      document.getElementById("realPuzzleFeedback").textContent = `Solution shown. ${realPuzzleMoveSans.join(" ")}`;
     }
 
     async function verifyPuzzleBanksInBackground() {
@@ -30791,6 +30935,15 @@
           renderRealPuzzle();
         });
       });
+      document.querySelectorAll("[data-real-theme]").forEach((button) => {
+        button.addEventListener("click", () => {
+          if (realPuzzleMode === "Daily") return;
+          const nextTheme = button.dataset.realTheme || "all";
+          realPuzzleThemeFilter = realPuzzleThemeFilters[nextTheme] ? nextTheme : "all";
+          realPuzzleIndex = getRealPuzzleIndexes()[0] || 0;
+          renderRealPuzzle();
+        });
+      });
       document.getElementById("realPuzzleSelect")?.addEventListener("change", (event) => {
         if (isAuthenticatedDailyPuzzle()) return;
         realPuzzleIndex = Number(event.target.value) || 0;
@@ -30813,6 +30966,7 @@
         renderRealPuzzleBoard();
       });
       document.getElementById("realPuzzleNextUnsolved")?.addEventListener("click", () => realPuzzleManager.nextUnsolved());
+      document.getElementById("realPuzzleReviewMissed")?.addEventListener("click", () => realPuzzleManager.reviewMissed());
       renderRealPuzzle();
     }
 

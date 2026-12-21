@@ -14675,6 +14675,7 @@
 
     .real-puzzle-modes,
     .real-puzzle-difficulties,
+    .real-puzzle-themes,
     .real-puzzle-stats,
     .real-puzzle-actions {
       display: grid;
@@ -14687,6 +14688,10 @@
 
     .real-puzzle-difficulties {
       grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .real-puzzle-themes {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 
     .real-puzzle-stats,
@@ -14872,6 +14877,7 @@
 
     .real-puzzle-modes,
     .real-puzzle-difficulties,
+    .real-puzzle-themes,
     .real-puzzle-stats,
     .real-puzzle-actions {
       gap: 9px;
@@ -14879,6 +14885,10 @@
 
     .real-puzzle-difficulties {
       grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .real-puzzle-themes {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .real-puzzle-stats {
@@ -14991,6 +15001,7 @@
 
       .real-puzzle-modes,
       .real-puzzle-difficulties,
+      .real-puzzle-themes,
       .real-puzzle-stats,
       .real-puzzle-actions {
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -15023,6 +15034,7 @@
 
       .real-puzzle-modes,
       .real-puzzle-difficulties,
+      .real-puzzle-themes,
       .real-puzzle-actions {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
@@ -27718,7 +27730,7 @@
       box-shadow: var(--cq-inset-highlight);
     }
 
-    :is(body:not(.theme-light), body.theme-light) #puzzles :is(.puzzle-meta, .puzzle-brief, .real-puzzle-modes, .real-puzzle-difficulties, .puzzle-level-picker, .puzzle-plan-selector) {
+    :is(body:not(.theme-light), body.theme-light) #puzzles :is(.puzzle-meta, .puzzle-brief, .real-puzzle-modes, .real-puzzle-difficulties, .real-puzzle-themes, .puzzle-level-picker, .puzzle-plan-selector) {
       gap: 7px;
     }
 
@@ -27757,7 +27769,7 @@
       color: var(--cq-text-muted);
     }
 
-    :is(body:not(.theme-light), body.theme-light) #puzzles :is(.real-puzzle-modes, .real-puzzle-difficulties, .puzzle-level-picker, .puzzle-plan-selector) .mission-button {
+    :is(body:not(.theme-light), body.theme-light) #puzzles :is(.real-puzzle-modes, .real-puzzle-difficulties, .real-puzzle-themes, .puzzle-level-picker, .puzzle-plan-selector) .mission-button {
       min-height: 44px;
       padding: 7px 9px;
       border-color: var(--cq-border);
@@ -27769,15 +27781,15 @@
       line-height: 1.2;
     }
 
-    :is(body:not(.theme-light), body.theme-light) #puzzles :is(.real-puzzle-modes, .real-puzzle-difficulties, .puzzle-level-picker, .puzzle-plan-selector) .mission-button:hover,
-    :is(body:not(.theme-light), body.theme-light) #puzzles :is(.real-puzzle-modes, .real-puzzle-difficulties, .puzzle-level-picker, .puzzle-plan-selector) .mission-button:focus-visible {
+    :is(body:not(.theme-light), body.theme-light) #puzzles :is(.real-puzzle-modes, .real-puzzle-difficulties, .real-puzzle-themes, .puzzle-level-picker, .puzzle-plan-selector) .mission-button:hover,
+    :is(body:not(.theme-light), body.theme-light) #puzzles :is(.real-puzzle-modes, .real-puzzle-difficulties, .real-puzzle-themes, .puzzle-level-picker, .puzzle-plan-selector) .mission-button:focus-visible {
       border-color: var(--cq-border-strong);
       color: var(--cq-text-primary);
       box-shadow: var(--cq-focus-ring);
       transform: translateY(-1px);
     }
 
-    :is(body:not(.theme-light), body.theme-light) #puzzles :is(.real-puzzle-modes, .real-puzzle-difficulties, .puzzle-level-picker, .puzzle-plan-selector) .mission-button[aria-pressed="true"] {
+    :is(body:not(.theme-light), body.theme-light) #puzzles :is(.real-puzzle-modes, .real-puzzle-difficulties, .real-puzzle-themes, .puzzle-level-picker, .puzzle-plan-selector) .mission-button[aria-pressed="true"] {
       border-color: var(--cq-border-strong);
       color: var(--cq-text-on-accent);
       background: var(--cq-accent-gradient);
@@ -27956,7 +27968,7 @@
         padding: 12px;
       }
 
-      :is(body:not(.theme-light), body.theme-light) #puzzles :is(.real-puzzle-modes, .real-puzzle-difficulties) {
+      :is(body:not(.theme-light), body.theme-light) #puzzles :is(.real-puzzle-modes, .real-puzzle-difficulties, .real-puzzle-themes) {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 

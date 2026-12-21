@@ -4349,8 +4349,9 @@
               <h3 id="realPuzzlesTitle">Find the winning idea</h3>
               <p>Play the line, learn one tactical pattern, and collect progress without the pressure.</p>
             </div>
-            <div class="real-puzzle-source" hidden aria-hidden="true">
+            <div class="real-puzzle-source">
               <p id="realPuzzleSource"></p>
+              <p id="realPuzzleStorage"></p>
               <span class="badge" id="realPuzzleValidation">Validating</span>
             </div>
           </div>
@@ -4397,17 +4398,30 @@
                   <button class="mission-button" type="button" data-real-difficulty="Master" aria-pressed="false">Master</button>
                 </div>
               </div>
+              <div class="real-puzzle-control">
+                <div class="real-puzzle-control-head"><span>Focus theme</span><small>Use a verified tactical tag from the local collection</small></div>
+                <div class="real-puzzle-themes" role="group" aria-label="Puzzle focus theme">
+                  <button class="mission-button" type="button" data-real-theme="all" aria-pressed="true">All tactics</button>
+                  <button class="mission-button" type="button" data-real-theme="fork" aria-pressed="false">Forks / double attacks</button>
+                  <button class="mission-button" type="button" data-real-theme="pin" aria-pressed="false">Pins</button>
+                  <button class="mission-button" type="button" data-real-theme="skewer" aria-pressed="false">Skewers</button>
+                  <button class="mission-button" type="button" data-real-theme="discovered" aria-pressed="false">Discovered attacks</button>
+                  <button class="mission-button" type="button" data-real-theme="defense" aria-pressed="false">Defensive tactics</button>
+                  <button class="mission-button" type="button" data-real-theme="mate" aria-pressed="false">Checkmate patterns</button>
+                  <button class="mission-button" type="button" data-real-theme="endgame" aria-pressed="false">Endgame tactics</button>
+                </div>
+              </div>
               <label class="real-puzzle-card" for="realPuzzleSelect">
                 <span>Choose a challenge</span>
                 <select class="real-puzzle-select" id="realPuzzleSelect"></select>
               </label>
               <div class="real-puzzle-name-list" id="realPuzzleNameList" aria-label="All real puzzle names" hidden></div>
               <div class="real-puzzle-stats" aria-label="Real puzzle progress">
-                <div class="real-puzzle-card"><strong id="realPuzzleCounter">1 / 12</strong><span>Progress</span></div>
-                <div class="real-puzzle-card"><strong id="realPuzzleAccuracy">100%</strong><span>Accuracy</span></div>
-                <div class="real-puzzle-card"><strong id="realPuzzleStreak">0</strong><span>Streak</span></div>
-                <div class="real-puzzle-card"><strong id="realPuzzleRating">600</strong><span>Puzzle rating</span></div>
-                <div class="real-puzzle-card"><strong id="realPuzzleCoins">0</strong><span>Rewards</span></div>
+                <div class="real-puzzle-card"><strong id="realPuzzleCounter">1 / 12</strong><span>Practice progress</span></div>
+                <div class="real-puzzle-card"><strong id="realPuzzleAccuracy">100%</strong><span>Practice accuracy</span></div>
+                <div class="real-puzzle-card"><strong id="realPuzzleStreak">0</strong><span>Practice streak</span></div>
+                <div class="real-puzzle-card"><strong id="realPuzzleRating">600</strong><span>Practice score</span></div>
+                <div class="real-puzzle-card"><strong id="realPuzzleCoins">0</strong><span>Practice rewards</span></div>
                 <div hidden><strong id="realPuzzleSolved">0</strong><strong id="realPuzzleBest">--</strong><strong id="realPuzzleRecommend">Mate</strong></div>
               </div>
               <h3 id="realPuzzleTitle">Puzzle ready</h3>
@@ -4421,9 +4435,10 @@
                 <button class="button secondary" type="button" id="realPuzzleRandom">Random</button>
                 <button class="button secondary" type="button" id="realPuzzleRestart">Restart</button>
                 <button class="button secondary" type="button" id="realPuzzleHintButton">Hint</button>
-                <button class="button secondary" type="button" id="realPuzzleReplay">Replay</button>
+                <button class="button secondary" type="button" id="realPuzzleReplay">Show solution</button>
                 <button class="button secondary" type="button" id="realPuzzleFlip">Flip</button>
                 <button class="button" type="button" id="realPuzzleNextUnsolved">Next Unsolved</button>
+                <button class="button secondary" type="button" id="realPuzzleReviewMissed">Review missed</button>
               </div>
               <div class="real-puzzle-achievements" id="realPuzzleAchievements" aria-label="Real puzzle achievements"></div>
             </div>
