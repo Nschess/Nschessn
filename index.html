@@ -394,16 +394,17 @@
                     <strong class="player-profile-name" data-profile-field="name">Guest Explorer</strong>
                     <span class="player-profile-level" data-profile-field="level">Level 1 Explorer</span>
                   </div>
-                  <span class="profile-presence" title="Your player profile is ready"><i aria-hidden="true"></i>Ready</span>
+                  <span class="profile-presence" title="Guest profile; account stats are unavailable until sign-in"><i aria-hidden="true"></i>Guest mode</span>
                 </div>
+                <p class="profile-data-status" id="profileDataStatus" role="status">Guest mode — sign in before NsChess shows ratings, records, or achievements as account data.</p>
                 <div class="profile-overview-actions">
                   <button class="player-profile-save" type="button" data-player-profile-save>
                     <span aria-hidden="true">&#10003;</span>
                     <span data-profile-save-state>Saved</span>
                   </button>
-                  <button class="button secondary profile-challenge-button" type="button" data-profile-challenge>
+                  <button class="button secondary profile-challenge-button" type="button" data-profile-challenge disabled aria-disabled="true">
                     <span aria-hidden="true">&#9822;</span>
-                    <span>Challenge</span>
+                    <span>Sign in to challenge</span>
                   </button>
                 </div>
               </header>
@@ -435,12 +436,12 @@
                 <div class="profile-rating-grid">
                   <article class="profile-rating-card">
                     <span>Game rating</span>
-                    <strong data-profile-field="gameRating">450 Elo</strong>
+                    <strong data-profile-field="gameRating">—</strong>
                     <small><span data-profile-field="gamesPlayed">0 games</span><span aria-hidden="true">&middot;</span><span data-profile-field="winRate">0% wins</span></small>
                   </article>
                   <article class="profile-rating-card">
                     <span>Puzzle rating</span>
-                    <strong data-profile-field="puzzleRating">400</strong>
+                    <strong data-profile-field="puzzleRating">—</strong>
                     <small data-profile-field="puzzleAccuracy">Solve a puzzle to begin</small>
                   </article>
                 </div>
@@ -451,8 +452,8 @@
                       <span>Puzzle rating trend</span>
                       <small>Recent progress</small>
                     </div>
-                    <div class="profile-rating-chart" data-profile-rating-history role="img" aria-label="Puzzle rating history">
-                      <span class="profile-rating-empty">Current rating</span>
+                    <div class="profile-rating-chart" data-profile-rating-history role="img" aria-label="Puzzle rating history is unavailable in guest mode">
+                      <span class="profile-rating-empty">Sign in to track your rating</span>
                     </div>
                   </div>
                 </details>
@@ -2842,8 +2843,8 @@
             <p>Find your people, see who is online, and start a private game without leaving your social space.</p>
           </div>
           <div class="friends-hub-header-actions">
-            <span class="friends-hub-live" id="friendsHubLiveStatus"><span class="friend-status-dot"></span> Live</span>
-            <a class="button" href="#play?mode=friend" data-site-tab="friendChallenge" data-site-panel="play" data-site-focus="friendChallenge">Open challenge board</a>
+            <span class="friends-hub-live" id="friendsHubLiveStatus" data-state="unavailable"><span class="friend-status-dot is-offline"></span> Sign in required</span>
+            <a class="button" id="friendsHubChallengeLink" href="#login" data-site-tab="login" data-site-panel="login">Sign in to challenge</a>
           </div>
         </header>
 
@@ -4088,7 +4089,7 @@
             <p class="section-kicker">Friendly rankings</p>
             <h2 id="leaderboards-title">Leaderboards</h2>
           </div>
-          <p class="section-intro">Compare puzzle growth and AI victories with registered players. Offline builds clearly show a local-only fallback.</p>
+          <p class="section-intro">Compare verified puzzle growth and game results with registered players. When shared standings are unavailable, NsChess never presents device-only data as a community ranking.</p>
         </div>
 
         <section class="leaderboard-overview cq-panel" aria-labelledby="leaderboardOverviewTitle">
@@ -4106,7 +4107,7 @@
                 <strong data-profile-field="name">Guest Explorer</strong>
                 <small data-profile-field="title">Explorer</small>
               </span>
-              <span class="leaderboard-summary-rating"><strong data-profile-field="gameRating">450 Elo</strong><small>Game rating</small></span>
+              <span class="leaderboard-summary-rating"><strong data-profile-field="gameRating">—</strong><small>Game rating</small></span>
             </article>
             <dl class="leaderboard-position-stats" aria-label="Your leaderboard positions">
               <div><dt data-leaderboard-puzzle-rank>--</dt><dd>Puzzle rank</dd></div>
@@ -4164,12 +4165,12 @@
                 <h3 id="tournamentLeaderboardTitle">Tournament Rankings</h3>
                 <p class="trainer-note">Live standings from active and recent tournaments.</p>
               </div>
-              <span class="badge" id="tournamentLeaderboardBadge">Live</span>
+              <span class="badge" id="tournamentLeaderboardBadge">Unavailable</span>
             </div>
             <div class="leaderboard-list" id="tournamentLeaderboardList"></div>
           </article>
         </div>
-        <p class="leaderboard-status" id="leaderboardStatus">Rankings update automatically when player data changes.</p>
+        <p class="leaderboard-status" id="leaderboardStatus">Shared rankings load only from a verified community source.</p>
       </div>
     </section>
 

@@ -14540,6 +14540,10 @@
     }
 
     function hydrateSharedLeaderboardSnapshot() {
+      // A cached shared response is not authorization to present other
+      // players' data to a signed-out visitor.  Load it only after the
+      // application has an authenticated account.
+      if (!isApplicationAuthenticated()) return false;
       if (leaderboardRuntime.cacheHydrated) return Array.isArray(leaderboardRuntime.accounts);
       leaderboardRuntime.cacheHydrated = true;
       const snapshot = readJsonStorage(leaderboardSnapshotStorageKey, {});
@@ -14610,6 +14614,11 @@
     }
 
     async function refreshSharedLeaderboards(force = false) {
+      if (!isApplicationAuthenticated()) {
+        leaderboardRuntime.status = "local";
+        leaderboardRuntime.accounts = null;
+        return;
+      }
       hydrateSharedLeaderboardSnapshot();
       const provider = getLeaderboardProvider();
       const fetchRows = canUseSharedLeaderboardApi()
@@ -14644,13 +14653,18 @@
     }
 
     function ensureSharedLeaderboardSync() {
-      hydrateSharedLeaderboardSnapshot();
       if (!leaderboardRuntime.localListener) {
         leaderboardRuntime.localListener = true;
         window.addEventListener("storage", (event) => {
           if (event.key === authRegistryStorageKey) renderLeaderboards();
         });
       }
+      if (!isApplicationAuthenticated()) {
+        leaderboardRuntime.status = "local";
+        leaderboardRuntime.accounts = null;
+        return;
+      }
+      hydrateSharedLeaderboardSnapshot();
       const provider = getLeaderboardProvider();
       if (provider?.subscribeLeaderboard && !leaderboardRuntime.subscribed) {
         leaderboardRuntime.subscribed = true;
@@ -14773,6 +14787,7 @@
     }
 
     function getLeaderboardEmptyMessage() {
+      if (!isApplicationAuthenticated()) return "On this device, local rankings are empty. Sign in to load verified community rankings.";
       const filter = `${getLeaderboardScopeLabel()} ${getLeaderboardPeriodLabel()}`;
       if (leaderboardRuntime.status === "syncing") return "Loading shared rankings...";
       if (leaderboardRuntime.status === "offline") return "The shared leaderboard is unavailable right now.";
@@ -14781,6 +14796,7 @@
     }
 
     function getLeaderboardDataSourceLabel() {
+      if (!isApplicationAuthenticated()) return "On this device";
       return leaderboardRuntime.status === "global" ? "Live global"
         : leaderboardRuntime.status === "syncing" ? "Syncing"
           : leaderboardRuntime.status === "offline" ? "Offline"
@@ -14812,6 +14828,7 @@
     }
 
     function buildTournamentLeaderboardEntries() {
+      if (!isApplicationAuthenticated()) return [];
       const currentId = String(getFriendCurrentUserId?.() || getLeaderboardAccountId(getAuthProvider()?.getCachedAccount?.() || {})).toLowerCase();
       const rows = [];
       (tournamentRuntime?.events || []).filter(isTournamentWithinLeaderboardPeriod).forEach((event) => {
@@ -14950,7 +14967,9 @@
       const rankedPlayers = Array.isArray(entries) ? entries.slice(0, 3) : [];
       list.setAttribute("aria-busy", "false");
       if (!rankedPlayers.length) {
-        list.replaceChildren(createBookText("li", "home-lower-empty", "No ranked players yet. Complete a game to join the standings."));
+        list.replaceChildren(createBookText("li", "home-lower-empty", isApplicationAuthenticated()
+          ? "No ranked players yet. Complete a game to join the standings."
+          : "Sign in to load verified community standings."));
         return;
       }
       list.replaceChildren(...rankedPlayers.map((entry, index) => {
@@ -14995,6 +15014,16 @@
           element.textContent = value;
         });
       };
+      if (!isApplicationAuthenticated()) {
+        setText("[data-leaderboard-source]", "On this device · Account required");
+        setText("[data-leaderboard-puzzle-rank]", "—");
+        setText("[data-leaderboard-ai-rank]", "—");
+        setText("[data-leaderboard-tournament-rank]", "—");
+        setText("[data-leaderboard-compare-title]", "Sign in to compare verified ratings");
+        setText("[data-leaderboard-compare-meta]", "Shared standings are unavailable until a signed-in account loads them.");
+        overview.querySelectorAll("[data-leaderboard-compare-fill]").forEach((bar) => { bar.style.width = "0%"; });
+        return;
+      }
       const currentAi = aiEntries.find((entry) => entry.isPlayer);
       const leader = aiEntries[0];
       const currentRating = Math.max(400, Number(currentAi?.tieRating) || getLearnerGameRating());
@@ -15051,8 +15080,10 @@
       const status = document.getElementById("leaderboardStatus");
       if (puzzleBadge) puzzleBadge.textContent = `${source} ${puzzleEntries.length ? `- ${puzzleEntries.length}` : ""}`.trim();
       if (aiBadge) aiBadge.textContent = `${source} ${aiEntries.length ? `- ${aiEntries.length}` : ""}`.trim();
-      if (tournamentBadge) tournamentBadge.textContent = `${tournamentEntries.length} ranked`;
-      if (status) status.textContent = `${filterLabel} rankings. ${source === "Live global" ? "Live updates are enabled." : source === "Local" ? "Showing local fallback until shared data is available." : `${source} data source.`}`;
+      if (tournamentBadge) tournamentBadge.textContent = isApplicationAuthenticated() ? `${tournamentEntries.length} ranked` : "Unavailable";
+      if (status) status.textContent = isApplicationAuthenticated()
+        ? `${filterLabel} rankings. ${source === "Live global" ? "Live updates are enabled." : source === "Local" ? "Showing local fallback until shared data is available." : `${source} data source.`}`
+        : "Shared rankings are unavailable. This device's private data is not a community leaderboard.";
       renderStyledUsernames(getDragonProfileSnapshot().name);
     }
 
@@ -15159,28 +15190,50 @@
       setProfileText('[data-profile-field="rank"]', `Rank: ${profile.rank}`);
       setProfileText('[data-profile-field="title"]', profile.rank || "Chess player");
       const authenticated = isApplicationAuthenticated();
-      const gameRating = authenticated ? getLearnerGameRating() : 450;
-      const puzzleRating = authenticated ? getLearnerPuzzleRating() : 400;
+      const gameRating = authenticated ? getLearnerGameRating() : null;
+      const puzzleRating = authenticated ? getLearnerPuzzleRating() : null;
       const gamesPlayed = authenticated ? Math.max(0, Number(gameStats.played) || 0) : 0;
       const wins = authenticated ? Math.max(0, Number(gameStats.wins) || 0) : 0;
       const winRate = gamesPlayed ? Math.round((wins / gamesPlayed) * 100) : 0;
       const puzzleAttemptsTotal = authenticated ? puzzleCorrect + Math.max(puzzleFailed, puzzleAttempts) : 0;
-      const unlockedAchievements = profile.achievements.filter((achievement) => achievement.unlocked).length;
-      setProfileText('[data-profile-field="gameRating"]', `${formatProfileNumber(gameRating)} Elo`);
-      setProfileText('[data-profile-field="puzzleRating"]', formatProfileNumber(puzzleRating));
-      setProfileText('[data-profile-field="gamesPlayed"]', `${formatProfileNumber(gamesPlayed)} ${gamesPlayed === 1 ? "game" : "games"}`);
-      setProfileText('[data-profile-field="winRate"]', gamesPlayed ? `${winRate}% wins` : "No games yet");
-      setProfileText('[data-profile-field="puzzleAccuracy"]', puzzleAttemptsTotal ? `${getPuzzleAccuracy(0)}% accuracy` : "Solve a puzzle to begin");
-      setProfileText('[data-profile-achievement-summary]', `${unlockedAchievements}/${profile.achievements.length} unlocked`);
+      const unlockedAchievements = authenticated ? profile.achievements.filter((achievement) => achievement.unlocked).length : 0;
+      setProfileText('[data-profile-field="gameRating"]', authenticated ? `${formatProfileNumber(gameRating)} Elo` : "—");
+      setProfileText('[data-profile-field="puzzleRating"]', authenticated ? formatProfileNumber(puzzleRating) : "—");
+      setProfileText('[data-profile-field="gamesPlayed"]', authenticated ? `${formatProfileNumber(gamesPlayed)} ${gamesPlayed === 1 ? "game" : "games"}` : "Sign in to track");
+      setProfileText('[data-profile-field="winRate"]', authenticated ? (gamesPlayed ? `${winRate}% wins` : "No games yet") : "account results");
+      setProfileText('[data-profile-field="puzzleAccuracy"]', authenticated ? (puzzleAttemptsTotal ? `${getPuzzleAccuracy(0)}% accuracy` : "Solve a puzzle to begin") : "Sign in to track progress");
+      setProfileText('[data-profile-achievement-summary]', authenticated ? `${unlockedAchievements}/${profile.achievements.length} unlocked` : "Sign in to track");
+      setProfileText('[data-profile-field="streak"]', authenticated ? formatProfileNumber(profile.streak) : "—");
+      setProfileText('[data-profile-field="xp"]', authenticated ? formatProfileNumber(profile.xp) : "—");
+      setProfileText('[data-profile-field="tokens"]', authenticated ? formatProfileNumber(profile.tokens) : "—");
+      setProfileText('[data-profile-field="rank"]', authenticated ? `Rank: ${profile.rank}` : "Rank: Sign in to track");
+      setProfileText('[data-profile-field="title"]', authenticated ? (profile.rank || "Chess player") : "Guest mode");
+      setProfileText('[data-profile-field="level"]', authenticated ? profile.level : "Account progress unavailable");
+      setProfileText('[data-profile-field="progress"]', authenticated ? `${profile.progress}%` : "—");
+      setProfileText('[data-profile-field="next"]', authenticated ? (profile.nextLevelXp ? `Next Level: ${formatProfileNumber(profile.nextLevelXp)} XP` : "Legend path complete") : "Sign in to track progression");
+      const profileDataStatus = document.getElementById("profileDataStatus");
+      if (profileDataStatus) profileDataStatus.textContent = authenticated
+        ? "Account profile — ratings, records, and milestones reflect your signed-in progress."
+        : "Guest mode — sign in before NsChess shows ratings, records, or achievements as account data.";
+      document.querySelectorAll(".profile-presence").forEach((presence) => {
+        presence.replaceChildren(createBookText("i", "", ""), document.createTextNode(authenticated ? "Account profile" : "Guest mode"));
+        presence.title = authenticated ? "Account-backed profile" : "Guest profile; account stats are unavailable until sign-in";
+      });
+      document.querySelectorAll("[data-profile-challenge]").forEach((button) => {
+        const label = button.querySelector("span:last-child");
+        button.disabled = !authenticated;
+        button.setAttribute("aria-disabled", String(!authenticated));
+        if (label) label.textContent = authenticated ? "Challenge" : "Sign in to challenge";
+      });
       document.querySelectorAll(".player-flex-chip [data-profile-field='rank']").forEach((rank) => {
         const compact = getCompactPlayerTitle(profile.rank);
         rank.textContent = compact ? `Rank: ${compact.short}` : `Rank: ${String(profile.rank || "Explorer").replace(/\s+Avatar$/i, "").slice(0, 18)}`;
       });
       document.querySelectorAll(".player-flex-chip").forEach((chip) => {
-        chip.setAttribute("aria-label", `Open profile for ${profile.name}, ${formatProfileNumber(gameRating)} Elo and ${formatProfileNumber(profile.tokens)} coins`);
+        chip.setAttribute("aria-label", authenticated
+          ? `Open profile for ${profile.name}, ${formatProfileNumber(gameRating)} Elo and ${formatProfileNumber(profile.tokens)} coins`
+          : "Open guest profile; sign in to track account ratings, records, and achievements");
       });
-      setProfileText('[data-profile-field="progress"]', `${profile.progress}%`);
-      setProfileText('[data-profile-field="next"]', profile.nextLevelXp ? `Next Level: ${formatProfileNumber(profile.nextLevelXp)} XP` : "Legend path complete");
       setProfileText("[data-profile-save-state]", "Saved");
       applyAvatarRankBadges(profile);
       document.querySelectorAll("[data-profile-progress-fill]").forEach((fill) => {
@@ -15206,6 +15259,10 @@
         }));
       });
       document.querySelectorAll("[data-profile-achievements]").forEach((achievementList) => {
+        if (!authenticated) {
+          achievementList.replaceChildren(createBookText("p", "profile-empty-note", "Sign in to track verified achievements."));
+          return;
+        }
         achievementList.replaceChildren(...profile.achievements.map((achievement) => {
           const badge = document.createElement("span");
           badge.className = `player-profile-achievement${achievement.unlocked ? "" : " is-locked"}`;
@@ -15235,7 +15292,16 @@
 
     function renderProfileRatingHistory() {
       const authenticated = isApplicationAuthenticated();
-      const currentRating = authenticated ? getLearnerPuzzleRating() : 400;
+      if (!authenticated) {
+        document.querySelectorAll("[data-profile-history-status]").forEach((status) => { status.textContent = "Sign in to begin tracking"; });
+        document.querySelectorAll("[data-profile-rating-history]").forEach((chart) => {
+          chart.removeAttribute("data-profile-rating-signature");
+          chart.setAttribute("aria-label", "Puzzle rating history is unavailable in guest mode. Sign in to begin tracking.");
+          chart.replaceChildren(createBookText("span", "profile-rating-empty", "Sign in to track your rating"));
+        });
+        return;
+      }
+      const currentRating = getLearnerPuzzleRating();
       const recorded = authenticated && Array.isArray(puzzleRatingHistory)
         ? puzzleRatingHistory
           .map((entry) => ({ rating: Number(entry?.rating), at: entry?.at || "" }))
@@ -15330,8 +15396,9 @@
         return node;
       };
 
-      setContent("[data-profile-record]", [metric(wins, "Wins", "positive"), metric(losses, "Losses", "negative"), metric(draws, "Draws")]);
-      setContent("[data-profile-puzzle-stats]", [metric(authenticated ? solvedPuzzles.size : 0, "Solved", "positive"), metric(puzzleAccuracy, "Accuracy"), metric(authenticated ? bestPuzzleStreak : 0, "Best streak")]);
+      const signInToTrack = () => createBookText("p", "profile-empty-note", "Sign in to track verified account progress.");
+      setContent("[data-profile-record]", authenticated ? [metric(wins, "Wins", "positive"), metric(losses, "Losses", "negative"), metric(draws, "Draws")] : [signInToTrack()]);
+      setContent("[data-profile-puzzle-stats]", authenticated ? [metric(solvedPuzzles.size, "Solved", "positive"), metric(puzzleAccuracy, "Accuracy"), metric(bestPuzzleStreak, "Best streak")] : [signInToTrack()]);
 
       const openingCounts = new Map();
       if (authenticated && favoriteOpening) openingCounts.set(favoriteOpening, 1);
@@ -15360,7 +15427,7 @@
         return row;
       }));
 
-      setContent("[data-profile-achievement-showcase]", profile.achievements.map((achievement) => {
+      setContent("[data-profile-achievement-showcase]", authenticated ? profile.achievements.map((achievement) => {
         const card = createBookText("article", `profile-showcase-badge${achievement.unlocked ? " is-unlocked" : " is-locked"}`, "");
         const progress = achievement.progress || { current: 0, target: 1, label: "progress" };
         card.append(
@@ -15372,7 +15439,7 @@
         card.title = achievement.condition || achievement.note || "Achievement";
         card.setAttribute("aria-label", `${achievement.label}: ${achievement.unlocked ? "unlocked" : "locked"}. ${achievement.condition || "Hidden condition"}. Reward: ${achievement.reward || "badge"}`);
         return card;
-      }));
+      }) : [signInToTrack()]);
 
       const collections = authenticated && typeof storeCollectionDefinitions !== "undefined" ? storeCollectionDefinitions : [];
       setContent("[data-profile-collections]", collections.map((collection) => {
@@ -15388,7 +15455,7 @@
         return card;
       }));
 
-      setContent("[data-profile-match-history]", records.slice(0, 6).map((game) => {
+      setContent("[data-profile-match-history]", authenticated ? records.slice(0, 6).map((game) => {
         const resultLabel = game.result === "win" ? "Win" : game.result === "loss" ? "Loss" : game.result === "draw" ? "Draw" : "Aborted";
         const row = createBookText("div", `profile-match-row is-${game.result}`, "");
         const opponent = createBookText("div", "profile-match-opponent", "");
@@ -15409,16 +15476,16 @@
         renderSharedIdentityLine(opponent, opponentModel, { nameSelector: "strong", variant: "compact", linkProfile: Boolean(game.opponentId), profileTarget: opponent });
         row.append(createBookText("span", "profile-match-result", resultLabel), opponent, createBookText("time", "", formatAccountDate(game.completedAt)));
         return row;
-      }));
-      document.querySelectorAll("[data-profile-history-count]").forEach((target) => { target.textContent = records.length ? `${formatProfileNumber(records.length)} completed` : "No completed games"; });
+      }) : [signInToTrack()]);
+      document.querySelectorAll("[data-profile-history-count]").forEach((target) => { target.textContent = authenticated ? (records.length ? `${formatProfileNumber(records.length)} completed` : "No completed games") : "Sign in to track"; });
 
       const seasonTarget = 1000;
       const seasonXp = Math.max(0, Number(profile.xp) || 0);
       const seasonPercent = Math.min(100, Math.round((seasonXp / seasonTarget) * 100));
-      document.querySelectorAll("[data-profile-season-xp]").forEach((target) => { target.textContent = `${formatProfileNumber(Math.min(seasonXp, seasonTarget))} / ${formatProfileNumber(seasonTarget)} XP`; });
-      document.querySelectorAll("[data-profile-season-fill]").forEach((target) => { target.style.width = `${seasonPercent}%`; });
-      document.querySelectorAll("[data-profile-season-label]").forEach((target) => { target.textContent = seasonXp >= seasonTarget ? "Season complete" : `${seasonPercent}% complete`; });
-      document.querySelectorAll("[data-profile-season-note]").forEach((target) => { target.textContent = seasonXp >= seasonTarget ? "You reached the current season milestone. Keep building your next streak." : "Profile XP counts toward this season track across games, puzzles, and lessons."; });
+      document.querySelectorAll("[data-profile-season-xp]").forEach((target) => { target.textContent = authenticated ? `${formatProfileNumber(Math.min(seasonXp, seasonTarget))} / ${formatProfileNumber(seasonTarget)} XP` : "Sign in to track"; });
+      document.querySelectorAll("[data-profile-season-fill]").forEach((target) => { target.style.width = `${authenticated ? seasonPercent : 0}%`; });
+      document.querySelectorAll("[data-profile-season-label]").forEach((target) => { target.textContent = authenticated ? (seasonXp >= seasonTarget ? "Season complete" : `${seasonPercent}% complete`) : "Account progress required"; });
+      document.querySelectorAll("[data-profile-season-note]").forEach((target) => { target.textContent = authenticated ? (seasonXp >= seasonTarget ? "You reached the current season milestone. Keep building your next streak." : "Profile XP counts toward this season track across games, puzzles, and lessons.") : "Sign in to track this season across games, puzzles, and lessons."; });
     }
 
     function getLearnerPuzzleRating() {
@@ -15788,6 +15855,36 @@
     }
 
     function renderProfileProgressInsights(profile = getDragonProfileSnapshot()) {
+      if (!isApplicationAuthenticated()) {
+        const unavailable = "Sign in to build a verified picture of your chess progress.";
+        const dnaSummary = document.getElementById("profileDnaSummary");
+        const dnaSkills = document.getElementById("profileDnaSkills");
+        const dnaAction = document.getElementById("profileDnaAction");
+        const momentumCopy = document.getElementById("profileMomentumCopy");
+        const momentumProgress = document.getElementById("profileMomentumProgress");
+        const momentumStatus = document.getElementById("profileMomentumStatus");
+        const momentumMeter = document.getElementById("profileMomentumMeter");
+        const momentumMeterFill = document.getElementById("profileMomentumMeterFill");
+        const momentumDays = document.getElementById("profileMomentumDays");
+        const milestoneLink = document.getElementById("profileMomentumMilestone");
+        const milestoneTitle = document.getElementById("profileMomentumMilestoneTitle");
+        const milestoneCopy = document.getElementById("profileMomentumMilestoneCopy");
+        const momentumAction = document.getElementById("profileMomentumAction");
+        if (dnaSummary) dnaSummary.textContent = unavailable;
+        if (dnaSkills) dnaSkills.replaceChildren(createBookText("p", "profile-empty-note", "No account-backed skill history is available in guest mode."));
+        if (dnaAction) setPremiumHomeAction(dnaAction, ["", "#login", "Sign in to personalize", "", ""]);
+        if (momentumCopy) momentumCopy.textContent = unavailable;
+        if (momentumProgress) momentumProgress.textContent = "Sign in to track";
+        if (momentumStatus) momentumStatus.textContent = "Account progress is unavailable.";
+        if (momentumMeter) { momentumMeter.setAttribute("aria-valuenow", "0"); momentumMeter.setAttribute("aria-valuetext", "Account progress is unavailable in guest mode"); }
+        if (momentumMeterFill) momentumMeterFill.style.width = "0%";
+        if (momentumDays) momentumDays.replaceChildren(createBookText("p", "profile-empty-note", "Sign in to track weekly activity."));
+        if (milestoneTitle) milestoneTitle.textContent = "Sign in to track milestones";
+        if (milestoneCopy) milestoneCopy.textContent = "Account achievements are unavailable in guest mode.";
+        if (milestoneLink) setPremiumHomeMilestone(milestoneLink, { href: "#login", label: "Sign in", detail: "Track verified progress" });
+        if (momentumAction) setPremiumHomeAction(momentumAction, ["", "#login", "Sign in to personalize", "", ""]);
+        return;
+      }
       const learnerPrefs = readLearnerProfile();
       const minutes = [5, 10, 15].includes(Number(learnerPrefs.sessionMinutes)) ? Number(learnerPrefs.sessionMinutes) : 10;
       const focus = getSingleCoachFocus();
@@ -26993,6 +27090,7 @@
     }
 
     async function refreshFriendNetwork(force = false) {
+      if (!isApplicationAuthenticated()) return false;
       const provider = getFriendProvider();
       if (!provider) return false;
       const account = provider.getCachedAccount?.() || {};
@@ -27181,6 +27279,7 @@
       const account = provider.getCachedAccount?.() || {};
       friendNetworkSubscriptionUserId = account.authUserId || account.publicId || "";
       if (!friendNetworkSubscriptionUserId) return;
+      if (!isApplicationAuthenticated()) return;
       friendNetworkSubscribing = true;
       friendRealtimeReady = false;
       Promise.resolve(provider.subscribeFriendChallenges((event) => handleFriendRealtimeEvent(event, generation)))
@@ -27205,7 +27304,7 @@
       const provider = getFriendProvider();
       const text = String(query || "").trim();
       const requestId = ++friendSearchRequest;
-      if (!provider || text.length < 2) {
+      if (!isApplicationAuthenticated() || !provider || text.length < 2) {
         friendNetworkState.search = [];
         renderFriendDirectory();
         return;
@@ -27530,6 +27629,10 @@
     }
 
     function openFriendChallengeFromProfile() {
+      if (!isApplicationAuthenticated()) {
+        location.hash = "#login";
+        return;
+      }
       const targetName = getPreferredPlayerName();
       if (location.hash !== "#play?mode=friend") location.hash = "play?mode=friend";
       window.setTimeout(() => {
@@ -38987,6 +39090,7 @@
     }
 
     async function refreshSocialActivity({ rerender = true } = {}) {
+      if (!isApplicationAuthenticated()) return [];
       const provider = getFriendProvider();
       if (!provider?.getSocialActivityFeed) return [];
       if (socialActivityRefreshPromise) return socialActivityRefreshPromise;
@@ -39013,6 +39117,7 @@
     }
 
     async function ensureSocialActivityRealtime() {
+      if (!isApplicationAuthenticated()) return;
       const provider = getFriendProvider();
       if (!provider?.subscribeSocialActivity || socialActivityUnsubscribe || socialActivitySubscribing) return;
       socialActivitySubscribing = true;
@@ -39026,6 +39131,7 @@
     }
 
     async function refreshSocialNotifications({ rerender = true } = {}) {
+      if (!isApplicationAuthenticated()) return [];
       const provider = getFriendProvider();
       if (!provider?.getSocialNotifications) return [];
       if (socialNotificationRefreshPromise) return socialNotificationRefreshPromise;
@@ -39064,6 +39170,7 @@
     }
 
     async function ensureSocialNotificationRealtime() {
+      if (!isApplicationAuthenticated()) return;
       const provider = getFriendProvider();
       if (!provider?.subscribeSocialNotifications || socialNotificationUnsubscribe || socialNotificationSubscribing) return;
       socialNotificationSubscribing = true;
@@ -39107,6 +39214,10 @@
     }
 
     function openFriendChallengeForPlayer(friend) {
+      if (!isApplicationAuthenticated()) {
+        location.hash = "#login";
+        return;
+      }
       if (!friend?.id) return;
       rememberRecentFriendPlayer(friend);
       const link = [...document.querySelectorAll('[data-site-tab="friendChallenge"]')].find((item) => item.dataset.sitePanel === "play")
@@ -39514,6 +39625,7 @@
     }
 
     async function refreshMessaging({ selectFirst = false } = {}) {
+      if (!isApplicationAuthenticated()) return [];
       const provider = getFriendProvider();
       if (!provider?.listConversations) return [];
       if (messagingRefreshPromise) return messagingRefreshPromise;
@@ -39798,6 +39910,7 @@
     }
 
     async function ensureMessagingRealtime() {
+      if (!isApplicationAuthenticated()) return;
       const provider = getFriendProvider();
       if (!provider?.subscribeMessaging || messagingRealtimeUnsubscribe || messagingRealtimeSubscribing) return;
       messagingRealtimeSubscribing = true;
@@ -39879,17 +39992,19 @@
       const root = document.getElementById("friends");
       const list = document.getElementById("friendsHubList");
       if (!root || !list) return;
+      const provider = getFriendProvider();
+      const communityConnected = Boolean(isApplicationAuthenticated() && provider);
       const conversationPanel = document.getElementById("friendsHubConversation");
-      if (conversationPanel) conversationPanel.hidden = friendHubState.view !== "messages";
-      const directory = (friendNetworkState.directory || []).filter((friend) => !isNschessUserBlocked(friend.id, friend.name));
+      if (conversationPanel) conversationPanel.hidden = !communityConnected || friendHubState.view !== "messages";
+      const directory = communityConnected ? (friendNetworkState.directory || []).filter((friend) => !isNschessUserBlocked(friend.id, friend.name)) : [];
       const accepted = directory.filter((friend) => friend.requestStatus === "accepted");
       const incoming = directory.filter((friend) => friend.requestStatus === "pending" && friend.requestDirection === "incoming");
       const outgoing = directory.filter((friend) => friend.requestStatus === "pending" && friend.requestDirection === "outgoing");
       const favorites = readFriendHubFavorites();
-      const recentSaved = readJsonStorage(friendRecentPlayersStorageKey, []);
+      const recentSaved = communityConnected ? readJsonStorage(friendRecentPlayersStorageKey, []) : [];
       const recent = (Array.isArray(recentSaved) ? recentSaved : []).map(normalizeFriendRecord).filter((friend) => !isNschessUserBlocked(friend.id, friend.name));
       const query = String(friendHubState.search || "").trim().toLowerCase();
-      const searchResults = query ? (friendNetworkState.search || []).filter((friend) => !isNschessUserBlocked(friend.id, friend.name)) : [];
+      const searchResults = communityConnected && query ? (friendNetworkState.search || []).filter((friend) => !isNschessUserBlocked(friend.id, friend.name)) : [];
       let records = friendHubState.view === "online" ? accepted.filter((friend) => friend.online)
         : friendHubState.view === "all" ? accepted
           : friendHubState.view === "requests" ? incoming
@@ -39905,12 +40020,13 @@
         query,
         mode,
         favorites: [...favorites].sort(),
+        communityConnected,
         records: records.map((friend) => [friend.id, friend.name, friend.title, friend.rating, friend.avatar, friendPresenceLabel(friend), friend.requestStatus, friend.requestDirection, friend.mutualFriendsCount]),
         directory: directory.map((friend) => [friend.id, friendPresenceLabel(friend), friend.requestStatus, friend.requestDirection]),
         search: searchResults.map((friend) => [friend.id, friendPresenceLabel(friend), friend.requestStatus, friend.requestDirection]),
-        notifications: socialNotificationState.map((note) => [note.id, note.readAt, note.type]),
-        activity: socialActivityState.map((entry) => [entry.id, entry.createdAt || entry.created_at, entry.activityType || entry.activity_type]),
-        conversations: messagingHubState.conversations.map((conversation) => [conversation.id, conversation.lastBody, conversation.unread, conversation.muted, conversation.participantOnline])
+        notifications: (communityConnected ? socialNotificationState : []).map((note) => [note.id, note.readAt, note.type]),
+        activity: (communityConnected ? socialActivityState : []).map((entry) => [entry.id, entry.createdAt || entry.created_at, entry.activityType || entry.activity_type]),
+        conversations: (communityConnected ? messagingHubState.conversations : []).map((conversation) => [conversation.id, conversation.lastBody, conversation.unread, conversation.muted, conversation.participantOnline])
       });
       if (nextRenderSignature === friendHubRenderSignature) return;
       friendHubRenderSignature = nextRenderSignature;
@@ -39926,15 +40042,47 @@
       document.getElementById("friendsHubAllBadge").textContent = accepted.length;
       document.getElementById("friendsHubFavoritesBadge").textContent = accepted.filter((friend) => favorites.has(friend.id)).length;
       document.getElementById("friendsHubRecentBadge").textContent = recent.length;
-      const unreadMessages = messagingHubState.conversations.reduce((total, conversation) => total + (conversation.unread || 0), 0);
-      [["friendsHubRequestsBadge", incoming.length], ["friendsHubSentBadge", outgoing.length], ["friendsHubNotificationsBadge", socialNotificationState.filter((note) => !note.readAt).length], ["friendsHubActivityBadge", socialActivityState.length], ["friendsHubMessagesBadge", unreadMessages]].forEach(([id, count]) => { const el = document.getElementById(id); if (el) { el.textContent = count; el.hidden = !count; } });
+      const unreadMessages = communityConnected ? messagingHubState.conversations.reduce((total, conversation) => total + (conversation.unread || 0), 0) : 0;
+      const unreadNotifications = communityConnected ? socialNotificationState.filter((note) => !note.readAt).length : 0;
+      [["friendsHubRequestsBadge", incoming.length], ["friendsHubSentBadge", outgoing.length], ["friendsHubNotificationsBadge", unreadNotifications], ["friendsHubActivityBadge", communityConnected ? socialActivityState.length : 0], ["friendsHubMessagesBadge", unreadMessages]].forEach(([id, count]) => { const el = document.getElementById(id); if (el) { el.textContent = count; el.hidden = !count; } });
       const navBadge = document.getElementById("friendsNavBadge");
       const mobileBadge = document.getElementById("friendsMobileBadge");
-      const unread = incoming.length + socialNotificationState.filter((note) => !note.readAt).length + unreadMessages;
+      const unread = incoming.length + unreadNotifications + unreadMessages;
       [navBadge, mobileBadge].forEach((el) => { if (el) { el.textContent = unread; el.hidden = !unread; } });
       root.querySelectorAll("[data-friend-hub-view]").forEach((button) => { const selected = button.dataset.friendHubView === friendHubState.view; button.classList.toggle("is-active", selected); button.setAttribute("aria-selected", String(selected)); });
       const status = document.getElementById("friendsHubStatus");
-      if (status) status.textContent = getFriendProvider() ? `${accepted.filter((friend) => friend.online).length} online · updates arrive live` : "Sign in to connect your Friends network.";
+      const liveStatus = document.getElementById("friendsHubLiveStatus");
+      if (liveStatus) {
+        liveStatus.dataset.state = communityConnected ? "live" : "unavailable";
+        liveStatus.replaceChildren(createBookText("span", `friend-status-dot${communityConnected ? "" : " is-offline"}`, ""), document.createTextNode(communityConnected ? " Live" : " Sign in required"));
+      }
+      const challengeLink = document.getElementById("friendsHubChallengeLink");
+      if (challengeLink) {
+        challengeLink.href = communityConnected ? "#play?mode=friend" : "#login";
+        challengeLink.dataset.siteTab = communityConnected ? "friendChallenge" : "login";
+        challengeLink.dataset.sitePanel = communityConnected ? "play" : "login";
+        if (communityConnected) challengeLink.dataset.siteFocus = "friendChallenge";
+        else delete challengeLink.dataset.siteFocus;
+        challengeLink.textContent = communityConnected ? "Open challenge board" : "Sign in to challenge";
+      }
+      if (status) status.textContent = communityConnected ? `${accepted.filter((friend) => friend.online).length} online · updates arrive live` : "Sign in to connect your Friends network.";
+      if (!communityConnected) {
+        const empty = document.createElement("div");
+        empty.className = "friends-hub-empty";
+        empty.append(
+          createBookText("strong", "", "Connect to find players"),
+          createBookText("span", "", "Sign in to search, message, and challenge players.")
+        );
+        const signIn = document.createElement("a");
+        signIn.className = "button secondary friends-empty-sign-in";
+        signIn.href = "#login";
+        signIn.dataset.siteTab = "login";
+        signIn.dataset.sitePanel = "login";
+        signIn.textContent = "Sign in";
+        empty.append(signIn);
+        list.replaceChildren(empty);
+        return;
+      }
       if (friendHubState.view === "messages") {
         renderMessagingPanel();
         return;

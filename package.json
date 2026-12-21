@@ -26,6 +26,7 @@
     "test:online-multiplayer": "node scripts/phase7-online-multiplayer-regression.cjs && npm run test:multiplayer",
     "test:training-puzzles": "node scripts/phase8-training-browser-e2e.cjs",
     "test:interactive-lessons": "node scripts/phase8b-lessons-browser-e2e.cjs",
+    "test:community-trust": "node scripts/phase9-community-browser-e2e.cjs",
     "test:promotion": "node scripts/promotion-regression.js",
     "test:books": "node scripts/books-regression.js",
     "test:interaction": "node scripts/route-interaction-regression.js",

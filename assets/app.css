@@ -31605,6 +31605,27 @@ body.site-tab-mode main > .site-panel.is-active-panel {
   }
 }
 
+/* Account-derived community information must stay visibly distinct from
+   guest-mode defaults.  These compact status surfaces carry that distinction
+   without adding a new visual system or increasing layout cost. */
+#login .login-player-profile .profile-data-status {
+  grid-column: 1 / -1;
+  margin: -2px 0 2px;
+  color: var(--cq-text-subtle);
+  font-size: .63rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+#friends .friends-hub-live[data-state="unavailable"] {
+  color: var(--cq-text-subtle);
+}
+
+#friends .friends-hub-live[data-state="unavailable"] .friend-status-dot {
+  background: var(--cq-text-subtle);
+  box-shadow: none;
+}
+
 :is(body:not(.theme-light), body.theme-light) .site-panel {
   scroll-margin-top: 88px;
 }
