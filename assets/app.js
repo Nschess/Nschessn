@@ -4822,6 +4822,10 @@
       "mission-5-win-your-first-game": ["Mission Puzzle 5: First Checkmate", "Play Mate", "Puzzle goal: use teamwork to finish with checkmate."]
     };
     const beginnerTutorialStorageKey = "checkmateQuest.beginnerTutorial.v1";
+    // Anonymous lesson progress deliberately lives outside account workspaces.
+    // It survives an offline reload but is never restored into, merged with, or
+    // displayed as a signed-in account's training record.
+    const guestBeginnerTutorialStorageKey = "checkmateQuest.guestBeginnerTutorial.v1";
     const academyStorageKey = "checkmateQuest.academy.v1";
     const beginnerTutorialLessons = [
       { id: "setup", badge: "Board setup", title: "Set Up The Kingdom", text: "White starts on ranks 1-2, Black starts on ranks 7-8. Light square goes on your right.", coach: "Touch the pawn on e2 and move it to e4. Center pawns give your army room.", fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR", from: "e2", targets: ["e3", "e4"], correct: "e4", quiz: ["Which corner square should be on White's right?", "Light square", "Dark square", "Any square"], answer: 1, reward: { xp: 10, coins: 5 }, achievement: "Board Builder" },
@@ -4948,6 +4952,66 @@
       }));
     }
     beginnerTutorialLessons.push(...buildBeginnerTutorialPack());
+    const tutorialLearningPaths = Object.freeze({
+      beginner: {
+        label: "Beginner",
+        description: "Board awareness, piece movement, special rules, and one practical opening idea.",
+        includes: (_lesson, index) => index <= 13
+      },
+      intermediate: {
+        label: "Intermediate",
+        description: "Verified opening, safety, development, and tactical exercises from the local lesson catalog.",
+        includes: (lesson, index) => index > 13 && !["Endgame", "Mate Pattern"].includes(String(lesson.badge || ""))
+      },
+      advanced: {
+        label: "Advanced",
+        description: "The currently available endgame and mating-pattern exercises. More advanced content is not implied.",
+        includes: (lesson) => ["Endgame", "Mate Pattern"].includes(String(lesson.badge || ""))
+      }
+    });
+
+    function getTutorialPathId(value = beginnerTutorialState?.path) {
+      return Object.hasOwn(tutorialLearningPaths, String(value || "")) ? String(value) : "beginner";
+    }
+
+    function getTutorialPath(pathId = getTutorialPathId()) {
+      return tutorialLearningPaths[getTutorialPathId(pathId)];
+    }
+
+    function getTutorialPathLessonIndexes(pathId = getTutorialPathId()) {
+      const path = getTutorialPath(pathId);
+      return beginnerTutorialLessons.reduce((indexes, lesson, index) => {
+        if (path.includes(lesson, index)) indexes.push(index);
+        return indexes;
+      }, []);
+    }
+
+    function getTutorialPathProgress(pathId = getTutorialPathId()) {
+      const indexes = getTutorialPathLessonIndexes(pathId);
+      const completed = new Set(beginnerTutorialState?.completed || []);
+      if (isApplicationAuthenticated()) completedPathLessons.forEach((lessonId) => completed.add(String(lessonId)));
+      const complete = indexes.filter((index) => completed.has(beginnerTutorialLessons[index]?.id)).length;
+      return { indexes, complete, total: indexes.length };
+    }
+
+    function findNextTutorialIndex(pathId = getTutorialPathId(), { missedOnly = false } = {}) {
+      const { indexes } = getTutorialPathProgress(pathId);
+      const completed = new Set(beginnerTutorialState?.completed || []);
+      const missed = new Set(beginnerTutorialState?.missed || []);
+      const currentOffset = indexes.indexOf(currentTutorialLesson);
+      const ordered = currentOffset < 0
+        ? indexes
+        : [...indexes.slice(currentOffset + 1), ...indexes.slice(0, currentOffset + 1)];
+      return ordered.find((index) => {
+        const lesson = beginnerTutorialLessons[index];
+        return missedOnly ? missed.has(lesson.id) : !completed.has(lesson.id);
+      }) ?? indexes[0] ?? 0;
+    }
+
+    function ensureTutorialLessonInActivePath() {
+      const indexes = getTutorialPathLessonIndexes();
+      if (indexes.length && !indexes.includes(currentTutorialLesson)) currentTutorialLesson = indexes[0];
+    }
     const supportedTrainingLessonOrder = Object.freeze(beginnerTutorialLessons.map((lesson) => ({
       id: lesson.id,
       title: lesson.title,
@@ -6025,6 +6089,7 @@
     let beginnerTutorialState = readBeginnerTutorialState();
     let currentTutorialLesson = Math.max(0, Math.min(beginnerTutorialLessons.length - 1, Number(beginnerTutorialState.current) || 0));
     let selectedTutorialSquare = "";
+    let tutorialHintStep = 0;
     let tutorialGame = null;
     let tutorialBoardState = [];
     let tutorialLastMove = null;
@@ -7069,9 +7134,13 @@
     }
 
     function readBeginnerTutorialState() {
-      const fallback = { current: 0, completed: [], achievements: [], rewarded: [], voice: false, coords: true, flipped: false };
-      const saved = readJsonStorage(beginnerTutorialStorageKey, fallback);
+      const fallback = { current: 0, path: "beginner", completed: [], missed: [], achievements: [], rewarded: [], voice: false, coords: true, flipped: false };
+      const saved = readJsonStorage(getBeginnerTutorialStorageKey(), fallback);
       return saved && typeof saved === "object" ? { ...fallback, ...saved } : fallback;
+    }
+
+    function getBeginnerTutorialStorageKey() {
+      return activeAccountWorkspaceId ? beginnerTutorialStorageKey : guestBeginnerTutorialStorageKey;
     }
 
     function saveBeginnerTutorialState(patch = {}) {
@@ -7079,15 +7148,64 @@
         ...beginnerTutorialState,
         ...patch,
         completed: [...new Set(patch.completed || beginnerTutorialState.completed || [])],
+        missed: [...new Set(patch.missed || beginnerTutorialState.missed || [])],
         achievements: [...new Set(patch.achievements || beginnerTutorialState.achievements || [])],
         rewarded: [...new Set(patch.rewarded || beginnerTutorialState.rewarded || [])],
         current: currentTutorialLesson,
+        path: getTutorialPathId(patch.path || beginnerTutorialState.path),
         voice: tutorialVoiceOn,
         coords: tutorialCoordinatesOn,
         flipped: tutorialFlipped
       };
-      writeJsonStorage(beginnerTutorialStorageKey, beginnerTutorialState);
+      writeJsonStorage(getBeginnerTutorialStorageKey(), beginnerTutorialState);
       saveProgressSnapshot("beginner tutorial");
+    }
+
+    function recordTutorialMiss(lesson) {
+      if (!lesson || isAuthenticatedLessonPilot(lesson.id)) return;
+      const missed = new Set(beginnerTutorialState.missed || []);
+      if (missed.has(lesson.id)) return;
+      missed.add(lesson.id);
+      saveBeginnerTutorialState({ missed: [...missed] });
+    }
+
+    function clearTutorialMiss(lesson) {
+      if (!lesson) return;
+      const missed = new Set(beginnerTutorialState.missed || []);
+      if (!missed.delete(lesson.id)) return;
+      saveBeginnerTutorialState({ missed: [...missed] });
+    }
+
+    function getTutorialObjective(lesson, moves) {
+      if (isAuthenticatedLessonPilot(lesson?.id)) return "Complete the verified task using only legal moves. The server decides correctness.";
+      if (!moves.length) return "Use the board and the mini quiz to explain the lesson idea.";
+      return `${lesson.text} Complete ${moves.length} guided ${moves.length === 1 ? "move" : "moves"}, then answer the concept check.`;
+    }
+
+    function getTutorialHintMessage(lesson, move, hintStep) {
+      if (!move) return { message: "Use the clue in the concept check to finish this lesson.", nextLabel: "Hint" };
+      const piece = getTutorialPiece(move.from);
+      const pieceName = piece ? ({ p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" }[piece.type] || "piece") : "piece";
+      if (hintStep === 0) {
+        return {
+          message: `Hint 1 of 3 — Objective: ${lesson.text} Think about which piece can demonstrate that idea.`,
+          nextLabel: "Next hint"
+        };
+      }
+      if (hintStep === 1) {
+        return {
+          message: `Hint 2 of 3 — Start with the ${pieceName} on ${move.from}. Use the highlighted legal destinations to test the idea.`,
+          nextLabel: "Final hint"
+        };
+      }
+      return {
+        message: `Hint 3 of 3 — The catalog-verified destination for this practice line is ${move.correct}. Replay the lesson to try it again.`,
+        nextLabel: "Hints shown"
+      };
+    }
+
+    function getTutorialWrongMoveMessage(lesson) {
+      return `That move is legal, but this catalog-verified line is practicing ${String(lesson.badge || "this idea").toLowerCase()}. Objective: ${lesson.text}`;
     }
 
     function getTutorialLesson() {
@@ -7242,18 +7360,91 @@
       if (isApplicationAuthenticated()) {
         completedPathLessons.forEach((lessonId) => completed.add(String(lessonId)));
       }
-      list.replaceChildren(...beginnerTutorialLessons.map((lesson, index) => {
+      const pathId = getTutorialPathId();
+      const path = getTutorialPath(pathId);
+      const indexes = getTutorialPathLessonIndexes(pathId);
+      list.replaceChildren(...indexes.map((index, pathIndex) => {
+        const lesson = beginnerTutorialLessons[index];
         const button = document.createElement("button");
         button.type = "button";
         button.className = `tutorial-step${completed.has(lesson.id) ? " is-complete" : ""}`;
         button.setAttribute("aria-current", index === currentTutorialLesson ? "step" : "false");
-        button.textContent = `${index + 1}. ${lesson.title}`;
+        button.textContent = `${pathIndex + 1}. ${lesson.title}`;
         button.addEventListener("click", () => {
           currentTutorialLesson = index;
           renderBeginnerTutorial(true);
         });
         return button;
       }));
+      document.querySelectorAll("#tutorialPathTabs [data-tutorial-path]").forEach((button) => {
+        const active = button.dataset.tutorialPath === pathId;
+        button.setAttribute("aria-pressed", String(active));
+      });
+      const description = document.getElementById("tutorialPathDescription");
+      if (description) description.textContent = path.description;
+    }
+
+    function renderTutorialLearningControls(lesson, moves, pilotRuntime) {
+      const pathId = getTutorialPathId();
+      const path = getTutorialPath(pathId);
+      const { indexes, complete, total } = getTutorialPathProgress(pathId);
+      const pathPosition = Math.max(0, indexes.indexOf(currentTutorialLesson));
+      const missed = new Set(beginnerTutorialState.missed || []);
+      const missedInPath = indexes.filter((index) => missed.has(beginnerTutorialLessons[index]?.id));
+      const objective = document.getElementById("tutorialObjectiveText");
+      const step = document.getElementById("tutorialStepProgress");
+      const scope = document.getElementById("tutorialProgressScope");
+      const continueButton = document.getElementById("tutorialContinue");
+      const reviewButton = document.getElementById("tutorialReview");
+      const hintButton = document.getElementById("tutorialHint");
+      if (objective) objective.textContent = getTutorialObjective(lesson, moves);
+      if (step) step.textContent = pilotRuntime
+        ? "Server-verified task"
+        : (tutorialMoveStep < moves.length
+          ? `Practice step ${tutorialMoveStep + 1} of ${moves.length} · catalog-verified line`
+          : "Concept check · complete the lesson");
+      if (scope) scope.textContent = isApplicationAuthenticated()
+        ? "Account lesson progress is isolated to this signed-in workspace."
+        : "Progress is saved on this device and is not merged into an account.";
+      if (continueButton) {
+        continueButton.disabled = Boolean(pilotRuntime);
+        continueButton.textContent = `Continue ${path.label.toLowerCase()} path`;
+      }
+      if (reviewButton) {
+        reviewButton.disabled = Boolean(pilotRuntime) || missedInPath.length === 0;
+        reviewButton.textContent = `Review missed (${missedInPath.length})`;
+      }
+      if (hintButton) {
+        hintButton.textContent = pilotRuntime ? "Explain idea" : (tutorialHintStep >= 3 ? "Hints shown" : tutorialHintStep ? "Next hint" : "Hint");
+        hintButton.disabled = !pilotRuntime && tutorialHintStep >= 3;
+      }
+      const progressText = document.getElementById("tutorialProgressText");
+      if (progressText && !pilotRuntime) progressText.textContent = `${path.label} path · ${complete}/${total} lessons complete · lesson ${pathPosition + 1}/${total}`;
+    }
+
+    function selectTutorialPath(pathId) {
+      const nextPath = getTutorialPathId(pathId);
+      beginnerTutorialState.path = nextPath;
+      currentTutorialLesson = findNextTutorialIndex(nextPath);
+      tutorialHintStep = 0;
+      renderBeginnerTutorial(true);
+    }
+
+    function continueTutorialLearning() {
+      currentTutorialLesson = findNextTutorialIndex();
+      tutorialHintStep = 0;
+      renderBeginnerTutorial(true);
+    }
+
+    function reviewMissedTutorialExercise() {
+      const { indexes } = getTutorialPathProgress();
+      const missed = new Set(beginnerTutorialState.missed || []);
+      const target = indexes.find((index) => missed.has(beginnerTutorialLessons[index]?.id));
+      if (target === undefined) return;
+      currentTutorialLesson = target;
+      tutorialHintStep = 0;
+      renderBeginnerTutorial(true);
+      setTutorialCoach("Reviewing a missed exercise. Take your time: use the objective and progressive hints if you need them.");
     }
 
     function renderTutorialBoard() {
@@ -7375,12 +7566,14 @@
       tutorialLastMove = [played.from, played.to];
       playAudioCue(played.promotion ? "promotion" : played.captured ? "capture" : played.san?.includes("+") ? "check" : "move");
       tutorialMoveStep += 1;
+      tutorialHintStep = 0;
       syncTutorialTurn(lesson);
       const nextMove = getActiveTutorialMove(lesson);
       const done = tutorialMoveStep >= moves.length;
       setTutorialCoach(done
         ? `Nice! ${getTutorialStatusLine()} Now answer the mini quiz to lock it in.`
         : `Great. ${getTutorialStatusLine()} Step ${tutorialMoveStep + 1} of ${moves.length}: select ${nextMove.from}, then play ${nextMove.correct}.`, true);
+      renderTutorialLearningControls(lesson, moves, null);
       renderTutorialBoard();
       renderTutorialQuiz(lesson);
     }
@@ -7521,7 +7714,9 @@
         return;
       }
       if (selectedLegalMoves.some((legal) => legal.to === name)) {
-        setTutorialCoach(`That move is legal, but this step wants the strongest beginner idea: ${move.correct}.`);
+        recordTutorialMiss(lesson);
+        renderTutorialLearningControls(lesson, getTutorialMoves(lesson), null);
+        setTutorialCoach(getTutorialWrongMoveMessage(lesson));
       } else {
         setTutorialCoach(`Almost. That square is not part of this piece's legal practice path. Look for the green highlights.`);
       }
@@ -7612,10 +7807,13 @@
           if (index + 1 === lesson.answer) {
             playAudioCue("correct");
             setTutorialCoach("Great answer. You learned one useful idea without pressure.", true);
+            clearTutorialMiss(lesson);
             completeTutorialQuiz(lesson);
           } else {
             playAudioCue("illegal");
-            setTutorialCoach("Good try. Here's the stronger idea: read the clue, then choose the answer that matches the rule.");
+            recordTutorialMiss(lesson);
+            renderTutorialLearningControls(lesson, getTutorialMoves(lesson), null);
+            setTutorialCoach(`Good try. Objective: ${lesson.text} Re-read the clue, then choose the answer that matches this lesson idea.`);
           }
         });
         return button;
@@ -7633,6 +7831,7 @@
     }
 
     function renderBeginnerTutorial(resetBoard = true) {
+      ensureTutorialLessonInActivePath();
       const lesson = getTutorialLesson();
       if (!lesson) return;
       if (lessonTaskRuntime && lessonTaskRuntime.lessonId !== String(lesson.id || "")) {
@@ -7677,13 +7876,15 @@
         selectedTutorialSquare = "";
         tutorialLastMove = null;
         tutorialMoveStep = 0;
+        tutorialHintStep = 0;
         syncTutorialTurn(lesson);
       }
       const completed = new Set(beginnerTutorialState.completed || []);
       const moves = getTutorialMoves(lesson);
+      const pathProgress = getTutorialPathProgress();
       const progress = pilotRuntime
         ? (pilotRuntime.completed ? 100 : 0)
-        : Math.round((completed.size / beginnerTutorialLessons.length) * 100);
+        : Math.round((pathProgress.complete / Math.max(1, pathProgress.total)) * 100);
       document.getElementById("tutorialBadge").textContent = lesson.badge;
       document.getElementById("tutorialLessonTitle").textContent = lesson.title;
       document.getElementById("tutorialLessonText").textContent = pilotRuntime
@@ -7696,7 +7897,7 @@
         : `Reward: +${lesson.reward.xp} XP, +${lesson.reward.coins} coins`;
       document.getElementById("tutorialProgressText").textContent = pilotRuntime
         ? (pilotRuntime.completed ? "Verified complete" : `Attempts ${pilotRuntime.attempts} · Wrong ${pilotRuntime.wrongAttempts}`)
-        : `${completed.size}/${beginnerTutorialLessons.length} lessons complete`;
+        : `${getTutorialPath().label} path · ${pathProgress.complete}/${pathProgress.total} lessons complete`;
       document.getElementById("tutorialProgressFill").style.setProperty("--tutorial-progress", `${progress}%`);
       document.getElementById("tutorialCoordinates").textContent = tutorialCoordinatesOn ? "Coords On" : "Coords Off";
       document.getElementById("tutorialCoordinates").setAttribute("aria-pressed", String(tutorialCoordinatesOn));
@@ -7704,7 +7905,9 @@
       document.getElementById("tutorialFlip").setAttribute("aria-pressed", String(tutorialFlipped));
       document.getElementById("tutorialVoice").textContent = tutorialVoiceOn ? "Voice On" : "Voice Off";
       document.getElementById("tutorialVoice").setAttribute("aria-pressed", String(tutorialVoiceOn));
-      document.getElementById("tutorialNext").textContent = currentTutorialLesson >= beginnerTutorialLessons.length - 1 ? "Finish path" : "Next lesson";
+      const pathIndexes = pathProgress.indexes;
+      const pathPosition = pathIndexes.indexOf(currentTutorialLesson);
+      document.getElementById("tutorialNext").textContent = pathPosition >= pathIndexes.length - 1 ? "Restart path" : "Next lesson";
       const move = getActiveTutorialMove(lesson);
       setTutorialCoach(pilotRuntime
         ? (pilotRuntime.completed
@@ -7714,6 +7917,7 @@
           : `${pilotRuntime.prompt || lesson.coach} Make one legal move.`)
         : (move ? `${lesson.coach} ${getTutorialStatusLine()} Step ${tutorialMoveStep + 1} of ${moves.length}: ${move.from} to ${move.correct}.` : lesson.coach));
       renderTutorialLessonList();
+      renderTutorialLearningControls(lesson, moves, pilotRuntime);
       renderTutorialBoard();
       renderTutorialQuiz(lesson);
       renderTutorialAchievements();
@@ -7730,9 +7934,14 @@
           return;
         }
         const move = getActiveTutorialMove(lesson);
-        setTutorialCoach(move
-          ? `Hint: select ${move.from}, then try ${move.correct}. ${lesson.text}`
-          : `Hint: answer the mini quiz to finish this lesson.`, true);
+        const hint = getTutorialHintMessage(lesson, move, tutorialHintStep);
+        tutorialHintStep = Math.min(3, tutorialHintStep + 1);
+        setTutorialCoach(hint.message, true);
+        const button = document.getElementById("tutorialHint");
+        if (button) {
+          button.textContent = hint.nextLabel;
+          button.disabled = tutorialHintStep >= 3;
+        }
         playAudioCue("hint");
       });
       document.getElementById("tutorialVoice")?.addEventListener("click", () => {
@@ -7764,8 +7973,15 @@
         renderBeginnerTutorial(true);
         playAudioCue("replay");
       });
+      document.querySelectorAll("#tutorialPathTabs [data-tutorial-path]").forEach((button) => {
+        button.addEventListener("click", () => selectTutorialPath(button.dataset.tutorialPath));
+      });
+      document.getElementById("tutorialContinue")?.addEventListener("click", continueTutorialLearning);
+      document.getElementById("tutorialReview")?.addEventListener("click", reviewMissedTutorialExercise);
       document.getElementById("tutorialNext")?.addEventListener("click", () => {
-        currentTutorialLesson = Math.min(beginnerTutorialLessons.length - 1, currentTutorialLesson + 1);
+        const indexes = getTutorialPathLessonIndexes();
+        const current = indexes.indexOf(currentTutorialLesson);
+        currentTutorialLesson = indexes[(current + 1 + indexes.length) % indexes.length] ?? currentTutorialLesson;
         renderBeginnerTutorial(true);
       });
       renderBeginnerTutorial(true);

@@ -241,16 +241,30 @@
           <p class="section-intro">A replayable guided path for brand-new players: setup, pieces, rules, tactics, quizzes, rewards, and gentle hints.</p>
         </div>
         <div class="tutorial-shell">
-          <aside class="tutorial-rail" aria-label="Tutorial lessons" id="tutorialLessonList"></aside>
+          <aside class="tutorial-rail" aria-label="Tutorial lessons">
+            <div class="tutorial-path-tabs" id="tutorialPathTabs" role="group" aria-label="Learning paths">
+              <button type="button" class="tutorial-path" data-tutorial-path="beginner" aria-pressed="true">Beginner</button>
+              <button type="button" class="tutorial-path" data-tutorial-path="intermediate" aria-pressed="false">Intermediate</button>
+              <button type="button" class="tutorial-path" data-tutorial-path="advanced" aria-pressed="false">Advanced</button>
+            </div>
+            <p class="tutorial-path-description" id="tutorialPathDescription">Learn the board, pieces, rules, and your first practical ideas.</p>
+            <div class="tutorial-lesson-list" id="tutorialLessonList"></div>
+          </aside>
           <div class="tutorial-stage">
             <div class="tutorial-progress" aria-live="polite">
               <span id="tutorialProgressText">0/0 lessons complete</span>
+              <small id="tutorialProgressScope">Progress is saved on this device.</small>
               <span class="tutorial-progress-bar" aria-hidden="true"><span id="tutorialProgressFill"></span></span>
             </div>
             <div class="tutorial-info">
               <p class="section-kicker" id="tutorialBadge">Start</p>
               <h3 id="tutorialLessonTitle">Board setup</h3>
               <p id="tutorialLessonText">Learn where the pieces begin and why the board always starts with a light square on the right.</p>
+            </div>
+            <div class="tutorial-objective" id="tutorialObjective" aria-live="polite">
+              <strong>Objective</strong>
+              <p id="tutorialObjectiveText">Complete each guided move, then explain the idea in your own words.</p>
+              <small id="tutorialStepProgress">Step 1 of 1</small>
             </div>
             <div class="tutorial-board-wrap board-border-frame interactive-board-fullscreen-host interactive-board-sizing-stage interactive-board-sizing-target" data-board-context="lesson" data-interactive-board-stage data-board-surface="tutorial">
               <div class="tutorial-coordinate-frame" id="tutorialCoordinateFrame">
@@ -267,6 +281,8 @@
               <button class="button secondary" type="button" id="tutorialFlip" aria-pressed="false">View: White</button>
               <button class="button secondary" type="button" id="tutorialVoice" aria-pressed="false">Voice Off</button>
               <button class="button secondary" type="button" id="tutorialReplay">Replay lesson</button>
+              <button class="button secondary" type="button" id="tutorialReview" disabled>Review missed (0)</button>
+              <button class="button secondary" type="button" id="tutorialContinue">Continue learning</button>
               <button class="button" type="button" id="tutorialNext">Next lesson</button>
             </div>
             <div class="tutorial-quiz" id="tutorialQuiz" aria-label="Mini quiz"></div>

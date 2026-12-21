@@ -10970,6 +10970,37 @@
       scrollbar-width: thin;
     }
 
+    .tutorial-path-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .tutorial-path {
+      min-width: 0;
+      padding-inline: 6px;
+      font-size: 0.68rem;
+      text-align: center;
+    }
+
+    .tutorial-path[aria-pressed="true"] {
+      border-color: rgba(231, 182, 93, 0.58);
+      color: var(--gold);
+      background: rgba(231, 182, 93, 0.12);
+    }
+
+    .tutorial-path-description {
+      margin: 0 4px 4px;
+      color: var(--muted);
+      font-size: 0.76rem;
+      line-height: 1.42;
+    }
+
+    .tutorial-lesson-list {
+      display: grid;
+      gap: 10px;
+    }
+
     .tutorial-step {
       min-height: 44px;
       border: 1px solid rgba(255, 248, 237, 0.12);
@@ -11016,6 +11047,7 @@
 
     .tutorial-progress,
     .tutorial-info,
+    .tutorial-objective,
     .tutorial-actions,
     .tutorial-quiz {
       min-width: 0;
@@ -11194,6 +11226,34 @@
       justify-content: space-between;
       color: var(--muted);
       font-weight: 900;
+    }
+
+    .tutorial-progress small {
+      flex: 1 1 100%;
+      color: var(--muted);
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .tutorial-objective {
+      display: grid;
+      gap: 4px;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: rgba(127, 166, 80, 0.08);
+    }
+
+    .tutorial-objective p,
+    .tutorial-objective small {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .tutorial-objective small {
+      color: var(--green);
+      font-weight: 800;
     }
 
     .tutorial-progress-bar {
@@ -27145,6 +27205,38 @@
       padding: 9px;
     }
 
+    :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-path-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 5px;
+    }
+
+    :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-path-tabs .tutorial-path {
+      justify-content: center;
+      min-height: 38px;
+      padding-inline: 5px;
+      font-size: 0.66rem;
+      text-align: center;
+    }
+
+    :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-path-tabs .tutorial-path[aria-pressed="true"] {
+      border-color: var(--cq-border-strong);
+      color: var(--cq-text-on-accent);
+      background: var(--cq-accent-gradient);
+      box-shadow: var(--cq-inset-highlight);
+    }
+
+    :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-path-description {
+      margin: 2px 5px 4px;
+      color: var(--cq-text-muted);
+      font-size: 0.7rem;
+    }
+
+    :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-lesson-list {
+      display: grid;
+      gap: 6px;
+    }
+
     :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-rail button {
       min-height: 42px;
       display: flex;
@@ -27183,7 +27275,7 @@
       padding: clamp(13px, 2vw, 20px);
     }
 
-    :is(body:not(.theme-light), body.theme-light) #tutorial :is(.tutorial-progress, .tutorial-info, .tutorial-actions, .tutorial-quiz) {
+    :is(body:not(.theme-light), body.theme-light) #tutorial :is(.tutorial-progress, .tutorial-info, .tutorial-objective, .tutorial-actions, .tutorial-quiz) {
       border-color: var(--cq-border);
       border-radius: var(--cq-radius-card);
       background: var(--cq-surface-elevated);
@@ -27213,6 +27305,25 @@
 
     :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-info {
       padding: 14px;
+    }
+
+    :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-objective {
+      gap: 5px;
+      padding: 12px 14px;
+      border-color: var(--cq-border);
+      background: linear-gradient(135deg, var(--cq-accent-primary-soft), transparent 72%), var(--cq-surface-elevated);
+    }
+
+    :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-objective p,
+    :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-objective small,
+    :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-progress small {
+      color: var(--cq-text-muted);
+      line-height: 1.45;
+    }
+
+    :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-objective small {
+      color: var(--cq-accent-tertiary);
+      font-weight: 800;
     }
 
     :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-info h3 {
@@ -27927,9 +28038,17 @@
       }
 
       :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-rail {
+        grid-auto-flow: row;
+        grid-auto-columns: auto;
+        overflow: visible;
+      }
+
+      :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-lesson-list {
         grid-auto-flow: column;
-        grid-auto-columns: minmax(132px, 0.7fr);
+        grid-auto-columns: minmax(156px, 0.78fr);
+        grid-template-columns: none;
         overflow-x: auto;
+        padding-bottom: 3px;
       }
 
       :is(body:not(.theme-light), body.theme-light) #tutorial .tutorial-coach {
