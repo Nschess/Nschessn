@@ -5028,9 +5028,30 @@
     beginnerBots.push(...aiBotRosterAdditions);
     const aiBotAvatars = ["PP","SS","MM","PC","NK","LB","RR","IG","KT","ZC","OC","MP","FF","SH","AA","TT","OL","RM","CV","NT","JF","DW","LS","CQ","EE","VS","SC","IG2","KH","FF2","RL","AC","SS2","TT2","ZP","MC","CC","AP"];
     const aiBotStyles = ["Safe pawn moves","Happy development","Check hunting","Castle first","Knight forks","Bishop pressure","Bold attacks","King safety","Capture first","Center control","Solid structure","Pin play","Fork spotting","Patient counterplay","Fast development","Pattern tactics","Club pressure","Balanced mentoring","Positional building","Active pieces","Queenside space","Tactical defense","Dynamic initiative","Prophylaxis","Endgame conversion","Attacking pairs","Strategic squeeze","Sacrificial pressure","Technical defense","Open-file attack","Concrete calculation","Classical precision","Positional mastery","Endgame technique","Sharp preparation","Counterattacking resources","Universal mastery","Relentless accuracy"];
+    // These are play-style profiles, not advertised rating claims. They only
+    // choose between a small set of engine-approved legal alternatives.
+    const aiBotBehaviorProfiles = Object.freeze({
+      beginner: { key: "beginner", label: "Learning", candidates: 2, tolerance: 150 },
+      defensive: { key: "defensive", label: "Defensive", candidates: 3, tolerance: 72 },
+      aggressive: { key: "aggressive", label: "Aggressive", candidates: 3, tolerance: 88 },
+      tactical: { key: "tactical", label: "Tactical", candidates: 3, tolerance: 62 },
+      positional: { key: "positional", label: "Positional", candidates: 3, tolerance: 54 },
+      advanced: { key: "advanced", label: "Advanced", candidates: 3, tolerance: 30 },
+      balanced: { key: "balanced", label: "Balanced", candidates: 2, tolerance: 45 }
+    });
+    const aiBotBehaviorAssignments = Object.freeze({
+      "bot-pebble": "beginner", "bot-sunny": "beginner", "bot-milo": "beginner", "bot-pip": "defensive", "bot-nova": "beginner", "bot-luna": "positional",
+      "bot-ryo": "aggressive", "bot-ivy": "defensive", "bot-kai": "tactical", "bot-zara": "positional", "bot-otto": "defensive", "bot-mira": "tactical",
+      "bot-finn": "tactical", "bot-sage": "defensive", "bot-aria": "positional", "bot-tala": "tactical", "bot-orion": "advanced", "bot-rhea": "advanced",
+      "bot-cedar": "positional", "bot-nia": "aggressive", "bot-juno": "positional", "bot-dante": "tactical", "bot-lyra": "aggressive", "bot-cassian": "defensive",
+      "bot-emma": "positional", "bot-vik": "aggressive", "bot-soren": "positional", "bot-iris": "aggressive", "bot-kellan": "defensive", "bot-freya": "aggressive",
+      "bot-roman": "tactical", "bot-ansel": "positional", "bot-selene": "positional", "bot-torben": "positional", "bot-zenith": "tactical", "bot-maeve": "aggressive",
+      "bot-cyra": "advanced", "bot-auric": "advanced"
+    });
     beginnerBots.forEach((bot, index) => {
       bot.avatar = aiBotAvatars[index] || bot.avatar;
       bot.style = aiBotStyles[index] || bot.opening;
+      bot.behavior = aiBotBehaviorAssignments[bot.id] || "balanced";
       bot.category = getAiBotCategory(bot.elo);
       bot.skill = Math.max(0, Math.min(20, Math.round((bot.elo - 200) / 130)));
       bot.depth = Math.max(1, Math.min(15, Math.ceil((bot.elo - 100) / 200)));
@@ -17769,7 +17790,7 @@
       hard: { skill: 11, depth: 8, elo: 1750, uciElo: 1750, movetime: 360, nodes: 9000, label: "Hard engine" },
       expert: { skill: 15, depth: 10, elo: 1900, uciElo: 1900, movetime: 650, nodes: 22000, label: "Expert engine" },
       master: { skill: 20, depth: 13, elo: 2300, uciElo: 2300, movetime: 1600, nodes: 70000, label: "Master engine" },
-      strong: { skill: 20, depth: 13, elo: 2000, uciElo: 2000, movetime: 2200, nodes: 0, label: "2000 Elo engine" },
+      strong: { skill: 20, depth: 13, elo: 2000, uciElo: 2000, movetime: 2200, nodes: 0, label: "Advanced engine" },
       village1: { skill: 0, depth: 1, elo: 850, uciElo: 1320, movetime: 90, nodes: 220, label: "Village Guard" },
       village2: { skill: 1, depth: 2, elo: 950, uciElo: 1320, movetime: 130, nodes: 450, label: "Market Defender" },
       village3: { skill: 2, depth: 3, elo: 1050, uciElo: 1320, movetime: 180, nodes: 850, label: "Mayor's Helper" },
@@ -18243,11 +18264,11 @@
       document.querySelectorAll("[data-beginner-bot]").forEach((button) => {
         button.setAttribute("aria-pressed", String(button.dataset.beginnerBot === coachDifficulty));
       });
-      const labels = { beginner: "Beginner engine", easy: "Easy engine", medium: "Medium engine", hard: "Hard engine", expert: "Expert engine", master: "Master engine", strong: "2000 Elo bot" };
+      const labels = { beginner: "Beginner engine", easy: "Easy engine", medium: "Medium engine", hard: "Hard engine", expert: "Expert engine", master: "Master engine", strong: "Advanced engine" };
       const config = getCoachConfig();
       document.getElementById("gameDifficultyBadge").textContent = coachDifficulty ? (labels[coachDifficulty] || config.label) : "No bot selected";
       const gameEloBadge = document.getElementById("gameEloBadge");
-      if (gameEloBadge) gameEloBadge.textContent = coachDifficulty ? `${config.elo} Elo` : "— Elo";
+      if (gameEloBadge) gameEloBadge.textContent = coachDifficulty ? getAiStrengthLabel(config) : "Strength —";
       stockfishInfo.depth = config.depth || stockfishInfo.depth;
       updateAiPlayerHeader();
       updateEnginePanel();
@@ -18446,10 +18467,14 @@
       const bot = getBeginnerBot(level);
       if (bot) {
         const elo = Math.max(200, Number(bot.elo) || 1000);
+        const behavior = getAiBotBehaviorProfile(bot);
         return normalizeStockfishConfig({
           ...bot,
           label: bot.name + " engine",
           uciElo: elo,
+          multipv: document.body.classList.contains("perf-lite") || document.body.classList.contains("low-performance")
+            ? Math.min(2, behavior.candidates)
+            : behavior.candidates,
           nodes: 0,
           limitStrength: true
         });
@@ -18459,6 +18484,15 @@
 
     function getBeginnerBot(id = coachDifficulty) {
       return beginnerBots.find((bot) => bot.id === id) || null;
+    }
+
+    function getAiBotBehaviorProfile(bot = getBeginnerBot()) {
+      return aiBotBehaviorProfiles[bot?.behavior] || aiBotBehaviorProfiles.balanced;
+    }
+
+    function getAiStrengthLabel(config = getCoachConfig()) {
+      const value = Math.max(100, Number(config?.elo) || 0);
+      return value ? `Strength ${value}` : "Strength —";
     }
 
     function pickBotLine(type, bot = getBeginnerBot()) {
@@ -18544,13 +18578,13 @@
         button.setAttribute("aria-pressed", String(coachDifficulty === bot.id));
         button.title = unlocked ? `${bot.bio} Favorite opening: ${bot.opening}.` : `Defeat ${beginnerBots[index - 1]?.name || "the previous bot"} to unlock.`;
         const copy = createBookText("span", "beginner-bot-copy", "");
-        const botName = createBookText("strong", "", `${bot.name} · ${bot.elo}`);
+        const botName = createBookText("strong", "", `${bot.name} · Strength ${bot.elo}`);
         copy.append(
           botName,
           createBookText("small", "", unlocked ? `${bot.personality} · ${bot.opening}` : "Locked"),
           createBookText("small", "", unlocked ? `${bot.bio} · ${wins} win${wins === 1 ? "" : "s"} · +${bot.reward} coins` : "Beat the bot before this one")
         );
-        const botIdentity = getPlayerIdentityModel({ name: `${bot.name} · ${bot.elo}`, title: bot.personality, avatar: unlocked ? bot.avatar : "🔒", isPlayer: false }, { isPlayer: false, variant: "compact" });
+        const botIdentity = getPlayerIdentityModel({ name: `${bot.name} · Strength ${bot.elo}`, title: bot.personality, avatar: unlocked ? bot.avatar : "🔒", isPlayer: false }, { isPlayer: false, variant: "compact" });
         renderSharedIdentityLine(copy, botIdentity, { nameSelector: "strong", variant: "compact" });
         const botAvatar = createBookText("span", "beginner-bot-avatar player-identity-avatar", unlocked ? bot.avatar : "🔒");
         applySharedAvatarElement(botAvatar, botIdentity, { variant: "compact" });
@@ -18717,8 +18751,8 @@
             copy.className = "ai-bot-card-copy";
             const meta = document.createElement("div");
             meta.className = "ai-bot-card-meta";
-            const elo = createBookText("span", "ai-bot-rating", `${bot.elo} Elo`);
-            const identity = createBookText("span", "ai-bot-identity", `${bot.personality} · ${bot.opening}`);
+            const elo = createBookText("span", "ai-bot-rating", `Strength ${bot.elo}`);
+            const identity = createBookText("span", "ai-bot-identity", `${getAiBotBehaviorProfile(bot).label} · ${bot.opening}`);
             meta.append(elo, identity);
             const nameLine = createBookText("span", "ai-bot-card-name-line", "");
             const botName = createBookText("strong", "", bot.name);
@@ -18739,7 +18773,7 @@
             const play = createBookText("button", "button", "Play");
             play.type = "button";
             play.dataset.aiBotPlay = bot.id;
-            play.setAttribute("aria-label", `Play ${bot.name}, ${bot.elo} Elo`);
+            play.setAttribute("aria-label", `Play ${bot.name}, strength ${bot.elo}, ${getAiBotBehaviorProfile(bot).label} style`);
             card.append(avatar, copy, details, play);
             grid.append(card);
           });
@@ -18885,7 +18919,9 @@
       updateMatchSeatLayout();
       const config = getCoachConfig();
       const ai = getAiHeaderProfile();
+      const selectedBot = getBeginnerBot();
       const displayRating = ai.isPlaceholder ? 0 : Math.max(400, Number(ai.rating) || Number(config.elo) || 450);
+      const displayStrength = getAiStrengthLabel(selectedBot ? config : { ...config, elo: displayRating });
       const isGameOver = coachGame && isCoachGameOver();
       const isMate = coachGame && callCoachRule(coachGame, "isCheckmate", "in_checkmate");
       const botColor = getCoachBotColor();
@@ -18906,10 +18942,9 @@
         renderSharedIdentityLine(aiLine, aiModel, { nameSelector: "#aiPlayerName", variant: "compact" });
       }
       document.getElementById("aiPlayerTitle").textContent = ai.title;
-      document.getElementById("aiPlayerRating").textContent = ai.isPlaceholder ? "—" : `${displayRating} Elo`;
+      document.getElementById("aiPlayerRating").textContent = ai.isPlaceholder ? "—" : ai.isFriend ? `${displayRating} Elo` : displayStrength;
       const aiSide = card.querySelector("[data-ai-frame-side]");
       if (aiSide) aiSide.textContent = getCoachColorName(botColor);
-      const selectedBot = getBeginnerBot();
       const botGames = selectedBot
         ? Math.max(0, Number(beginnerBotState.wins[selectedBot.id]) || 0) + Math.max(0, Number(beginnerBotState.losses[selectedBot.id]) || 0)
         : 0;
@@ -18920,8 +18955,8 @@
       };
       setFrameStat("engine", ai.isPlaceholder ? "—" : ai.isFriend ? "Realtime match" : "Stockfish 16");
       setFrameStat("difficulty", ai.isPlaceholder ? "Choose a bot" : ai.isFriend ? (friendChallengeState?.gameType || "Casual") : config.label);
-      setFrameStat("rating", ai.isPlaceholder ? "—" : `${displayRating} Elo`);
-      setFrameStat("style", ai.isPlaceholder ? "Choose a bot" : ai.isFriend ? "Live player" : selectedBot?.style || selectedBot?.opening || "Balanced engine");
+      setFrameStat("rating", ai.isPlaceholder ? "—" : ai.isFriend ? `${displayRating} Elo` : displayStrength);
+      setFrameStat("style", ai.isPlaceholder ? "Choose a bot" : ai.isFriend ? "Live player" : selectedBot ? `${getAiBotBehaviorProfile(selectedBot).label} · ${selectedBot.style}` : "Balanced engine");
       setFrameStat("strength", ai.isPlaceholder ? "—" : ai.isFriend ? "Player" : `Skill ${config.skill}/20`);
       setFrameStat("level", ai.isPlaceholder ? "Setup" : ai.title || "Opponent");
       const description = card.querySelector("[data-ai-description]");
@@ -19220,7 +19255,7 @@
       const selection = document.getElementById("aiGameReadySelection");
       const saved = document.getElementById("aiGameReadySaved");
       if (title) title.textContent = bot?.name || "your bot";
-      if (meta) meta.textContent = bot ? `${bot.name} · ${bot.elo} Elo` : "Bot selected";
+      if (meta) meta.textContent = bot ? `${bot.name} · Strength ${bot.elo} · ${getAiBotBehaviorProfile(bot).label}` : "Bot selected";
       if (avatar) avatar.textContent = bot?.avatar || "♞";
       if (colorSummary) colorSummary.textContent = `You play ${getCoachColorName(coachPlayerColor)}`;
       if (selection) selection.textContent = `${time.label} · ${time.detail}`;
@@ -20172,9 +20207,12 @@
         stockfishInfo.lastMoveSource = best && best !== "(none)" ? "stockfish" : "";
         scheduleEnginePanelUpdate();
         const primary = pending.analysis?.variations?.[0] || {};
+        const resolvedBestMove = best && best !== "(none)" ? best : primary.bestMove || pending.analysis?.bestMove || "";
         pending.resolve(pending.purpose === "review"
-          ? { ...(pending.analysis || {}), ...primary, bestMove: best && best !== "(none)" ? best : primary.bestMove || pending.analysis?.bestMove || "", fen: pending.fen }
-          : best);
+          ? { ...(pending.analysis || {}), ...primary, bestMove: resolvedBestMove, fen: pending.fen }
+          : pending.purpose === "coach"
+            ? { bestMove: resolvedBestMove, variations: pending.analysis?.variations || [], fen: pending.fen }
+            : best);
         scheduleStockfishIdleRelease();
       }
     }
@@ -20216,6 +20254,26 @@
       stockfishReady = false;
       stockfishConfiguredKey = "";
       stockfishGamePrepared = false;
+    }
+
+    function releaseComputerOpponentResources(reason = "Left computer game") {
+      // A hidden route must not keep a local engine search running. Cancel the
+      // current bot turn before terminating the worker so a stale continuation
+      // cannot apply a fallback move away from the active board.
+      if (stockfishPending?.purpose === "review") return;
+      coachMoveToken += 1;
+      coachThinking = false;
+      cancelStockfishSearch(reason);
+      stockfishInfo.loaded = false;
+      stockfishInfo.status = "Engine idle";
+      scheduleEnginePanelUpdate();
+      releaseStockfishWorker();
+    }
+
+    function resumeComputerOpponentWhenVisible() {
+      const play = document.getElementById("play");
+      if (!play?.classList.contains("is-active-panel") || !coachSessionActive || coachThinking || coachBotPaused || !coachGame || isCoachGameOver()) return;
+      if (coachGame.turn() === getCoachBotColor()) queueCoachReply();
     }
 
     function createStockfishWorker(source) {
@@ -20351,7 +20409,7 @@
       const config = getCoachConfig();
       const fen = coachGame.fen();
       const searchId = ++stockfishSearchId;
-      const uci = await new Promise((resolve) => {
+      const engineResult = await new Promise((resolve) => {
         const timeout = window.setTimeout(() => {
           if (!stockfishPending || stockfishPending.id !== searchId) return;
           try { sendStockfishCommand(worker, "stop"); } catch {}
@@ -20372,7 +20430,7 @@
         stockfishInfo.bestMove = "--";
         stockfishInfo.lastConfig = `skill=${config.skill};depth=${config.depth};movetime=${config.movetime};nodes=${config.nodes};elo=${config.uciElo}`;
         scheduleEnginePanelUpdate();
-        stockfishPending = { id: searchId, stage: "config", fen, side: coachGame.turn(), config, resolve, timeout, stopTimeout: 0 };
+        stockfishPending = { id: searchId, purpose: "coach", stage: "config", fen, side: coachGame.turn(), config, resolve, timeout, stopTimeout: 0, analysis: { variations: [] } };
         configureStockfish(worker, config);
         if (!stockfishGamePrepared) {
           sendStockfishCommand(worker, "ucinewgame");
@@ -20380,8 +20438,8 @@
         }
         sendStockfishCommand(worker, "isready");
       });
-      const move = findMoveByUci(moves, uci);
-      if (!move && uci) {
+      const move = chooseCoachPersonalityCandidate(moves, engineResult, config);
+      if (!move && engineResult) {
         stockfishInfo.status = "Engine move invalid";
         scheduleEnginePanelUpdate();
       }
@@ -20712,6 +20770,94 @@
       if (move.san?.includes("#")) score += 10000;
       if (move.piece === "q" && earlyGame) score -= 55;
       return score;
+    }
+
+    function getCoachPersonalityMoveBonus(move, behavior, { earlyGame = false, dangerMap = null } = {}) {
+      if (!move) return -Infinity;
+      const captureValue = move.captured ? coachPieceValues[move.captured] || 0 : 0;
+      const castled = move.flags?.includes("k") || move.flags?.includes("q");
+      const central = ["c3", "c4", "c5", "c6", "d3", "d4", "d5", "d6", "e3", "e4", "e5", "e6", "f3", "f4", "f5", "f6"].includes(move.to);
+      const development = earlyGame && ["n", "b"].includes(move.piece) && ["1", "8"].includes(move.from?.[1]);
+      const pawnAdvance = move.piece === "p" && Math.abs(Number(move.to?.[1]) - Number(move.from?.[1])) >= 1;
+      const escapedThreat = Boolean(dangerMap?.has(move.from));
+      const check = move.san?.includes("+");
+      let bonus = 0;
+      if (move.san?.includes("#")) return 100000;
+      switch (behavior?.key) {
+        case "defensive":
+          bonus += castled ? 210 : 0;
+          bonus += escapedThreat ? 135 : 0;
+          bonus += captureValue * 0.06;
+          bonus += earlyGame && move.piece === "q" ? -85 : 0;
+          break;
+        case "aggressive":
+          bonus += captureValue * 0.22;
+          bonus += check ? 105 : 0;
+          bonus += pawnAdvance ? 26 : 0;
+          bonus += central ? 20 : 0;
+          break;
+        case "tactical":
+          bonus += captureValue * 0.32;
+          bonus += check ? 145 : 0;
+          bonus += move.piece === "n" ? 24 : 0;
+          break;
+        case "positional":
+          bonus += castled ? 115 : 0;
+          bonus += development ? 72 : 0;
+          bonus += central ? 55 : 0;
+          bonus += earlyGame && move.piece === "q" ? -100 : 0;
+          bonus += captureValue * 0.04;
+          break;
+        case "advanced":
+          bonus += castled ? 50 : 0;
+          bonus += escapedThreat ? 82 : 0;
+          bonus += captureValue * 0.11;
+          bonus += check ? 62 : 0;
+          bonus += central ? 18 : 0;
+          break;
+        default:
+          bonus += development ? 24 : 0;
+          bonus += castled ? 44 : 0;
+      }
+      return bonus;
+    }
+
+    function getCoachEngineCandidateQuality(variation, botColor) {
+      if (hasStockfishMateScore(variation?.mate)) {
+        const mate = Number(variation.mate);
+        const relativeMate = botColor === "w" ? mate : -mate;
+        return Math.sign(relativeMate || 1) * 100000 - Math.abs(relativeMate || 0);
+      }
+      const score = Number(variation?.scoreCp);
+      return Number.isFinite(score) ? (botColor === "w" ? score : -score) : -Infinity;
+    }
+
+    function chooseCoachPersonalityCandidate(moves, engineResult, config = getCoachConfig()) {
+      const bestUci = typeof engineResult === "string" ? engineResult : engineResult?.bestMove;
+      const primary = findMoveByUci(moves, bestUci);
+      const bot = getBeginnerBot();
+      const variations = typeof engineResult === "object" && Array.isArray(engineResult?.variations) ? engineResult.variations : [];
+      if (!bot || variations.length < 2 || !primary) return primary;
+      const behavior = getAiBotBehaviorProfile(bot);
+      const botColor = coachGame?.turn() || "b";
+      const candidates = variations
+        .map((variation) => ({ move: findMoveByUci(moves, variation?.bestMove), variation }))
+        .filter((candidate) => candidate.move)
+        .map((candidate) => ({ ...candidate, quality: getCoachEngineCandidateQuality(candidate.variation, botColor) }));
+      if (!candidates.length) return primary;
+      const bestQuality = Math.max(...candidates.map((candidate) => candidate.quality));
+      const strength = Math.max(200, Number(config.elo) || 1000);
+      const tolerance = Math.max(12, behavior.tolerance - Math.max(0, strength - 1000) * 0.035);
+      const earlyGame = (coachGame?.history().length || 0) < 12;
+      const dangerMap = behavior.key === "defensive" || behavior.key === "advanced" ? getCaptureDangerMap(botColor) : null;
+      const selected = candidates
+        .filter((candidate) => candidate.quality >= bestQuality - tolerance)
+        .map((candidate) => ({
+          ...candidate,
+          style: getCoachPersonalityMoveBonus(candidate.move, behavior, { earlyGame, dangerMap }) + candidate.quality * 0.05
+        }))
+        .sort((a, b) => b.style - a.style || b.quality - a.quality || moveToUci(a.move).localeCompare(moveToUci(b.move)))[0];
+      return selected?.move || primary;
     }
 
     function chooseResponsiveCoachFallback(moves = coachGame?.moves({ verbose: true }) || []) {
@@ -24025,8 +24171,10 @@
       const description = document.getElementById("playLobbyBotDescription");
       if (difficulty) difficulty.textContent = selectedBot ? config.label : "Choose a bot";
       if (style) style.textContent = selectedBot?.style || selectedBot?.personality || "—";
-      if (strength) strength.textContent = selectedBot ? `${Math.max(400, Number(config.elo) || 0)} Elo` : "—";
-      if (description) description.textContent = selectedBot?.bio || "Choose an AI opponent to see their play style and challenge.";
+      if (strength) strength.textContent = selectedBot ? getAiStrengthLabel(config) : "—";
+      if (description) description.textContent = selectedBot
+        ? `${selectedBot.bio} ${getAiBotBehaviorProfile(selectedBot).label} style selects only bounded engine-approved alternatives.`
+        : "Choose an AI opponent to see their play style and challenge.";
       const ratingNote = document.getElementById("playLobbyRatingNote");
       if (ratingNote) ratingNote.hidden = true;
       const opponentActions = document.querySelector(".play-lobby-opponent-actions");
@@ -31582,6 +31730,7 @@
         boardInteractionEngine.cancelAll({ type: "routechange" });
         cancelCoachPremove();
         clearPromotionPicker({ cancel: false });
+        releaseComputerOpponentResources("Left computer game");
         routeModuleActivationGeneration += 1;
         stopStorePreview({ silent: true });
         clearAllAnalysisOverlays();
@@ -31642,6 +31791,7 @@
         boardInteractionEngine.cancelAll({ type: "routechange" });
         cancelCoachPremove();
         clearPromotionPicker({ cancel: false });
+        if (config.panel !== "play" && config.panel !== "gameReview") releaseComputerOpponentResources("Left computer game");
         firstVisitSetupClose?.({ restoreFocus: false });
         routeModuleActivationGeneration += 1;
 
@@ -31688,6 +31838,7 @@
           panel.hidden = false;
           activePanel = panel;
         }
+        if (config.panel === "play") window.requestAnimationFrame(resumeComputerOpponentWhenVisible);
         syncActiveRouteRuntime(config.panel, config.tab);
         syncStoreAmbienceForRoute();
         window.__refreshVisibleSectionObserver?.();
