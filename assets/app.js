@@ -32987,6 +32987,7 @@
       const knownReleaseCapabilities = new Set([
         "username-availability",
         "social",
+        "social-legacy",
         "daily-puzzle",
         "lessons",
         "progression"
@@ -33013,6 +33014,7 @@
       const releaseCapabilityMessages = Object.freeze({
         "username-availability": "Chess-name availability is not ready on this deployment. Please try again after the release check is complete.",
         social: "Player connections are not ready on this deployment. Quick Match remains available.",
+        "social-legacy": "Player connections are not ready on this deployment. Quick Match remains available.",
         "daily-puzzle": "Today's verified puzzle is not ready on this deployment.",
         lessons: "Server-verified lessons are not ready on this deployment.",
         progression: "Verified progress is not ready on this deployment."
@@ -33330,6 +33332,51 @@
         return data;
       };
 
+      // A small, explicit bridge for the already-deployed authenticated social
+      // RPCs. It is deliberately opt-in: an unset capability stays fail-closed
+      // rather than retrying a legacy write after any key-RPC failure.
+      const legacySocialRpcNames = new Set([
+        "get_public_player_profile",
+        "send_friend_request",
+        "remove_friend",
+        "block_user",
+        "unblock_user",
+        "get_or_create_conversation",
+        "get_active_friend_game",
+        "create_game_challenge",
+        "submit_user_report"
+      ]);
+      const legacySocialUuid = (value, { optional = false } = {}) => {
+        const normalized = String(value || "").trim();
+        if (!normalized && optional) return null;
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(normalized)) {
+          throw new Error("That player is unavailable on this deployment.");
+        }
+        return normalized;
+      };
+      const sanitizeLegacyPublicProfile = (profile) => {
+        if (!profile || typeof profile !== "object" || Array.isArray(profile)) return profile;
+        // The legacy RPC is authorization-checked, but its response includes
+        // internal UUID fields. Current UI state already owns the target key,
+        // so never expose those implementation details to the compatibility UI.
+        const { id: _internalId, publicId: _publicId, public_id: _publicIdSnake, ...publicProfile } = profile;
+        return publicProfile;
+      };
+      const callCompatibleSocialRpc = async ({ keyName, keyArgs, legacyName, legacyArgs, adaptLegacyResult = null }) => {
+        const config = await getConfig();
+        if (config.backendCapabilities.includes("social")) {
+          return callFriendRpc(keyName, keyArgs);
+        }
+        if (!config.backendCapabilities.includes("social-legacy")) {
+          return assertReleaseCapability("social");
+        }
+        if (!legacySocialRpcNames.has(legacyName)) {
+          throw new Error("This player action is not available on this deployment.");
+        }
+        const result = await callFriendRpc(legacyName, typeof legacyArgs === "function" ? legacyArgs() : legacyArgs);
+        return typeof adaptLegacyResult === "function" ? adaptLegacyResult(result) : result;
+      };
+
       // Keep global rankings available when the optional Vercel route is unavailable.
       // Both paths use Supabase's shared data; profiles are a read-only recovery source.
       let leaderboardApiAvailable = typeof baseProvider?.getLeaderboard === "function";
@@ -33434,8 +33481,14 @@
           p_online_status: String(settings.onlineStatus || "show"),
           p_match_history_visibility: String(settings.matchHistoryVisibility || "friends")
         }),
-        blockUser: (targetId) => callFriendRpc("block_user_by_key", { p_player_key: targetId }),
-        unblockUser: (targetId) => callFriendRpc("unblock_user_by_key", { p_player_key: targetId }),
+        blockUser: (targetId) => callCompatibleSocialRpc({
+          keyName: "block_user_by_key", keyArgs: { p_player_key: targetId },
+          legacyName: "block_user", legacyArgs: () => ({ p_target_user: legacySocialUuid(targetId) })
+        }),
+        unblockUser: (targetId) => callCompatibleSocialRpc({
+          keyName: "unblock_user_by_key", keyArgs: { p_player_key: targetId },
+          legacyName: "unblock_user", legacyArgs: () => ({ p_target_user: legacySocialUuid(targetId) })
+        }),
         listUserBlocks: () => callFriendRpc("list_user_blocks"),
         getSocialNotifications: (limit = 40) => callFriendRpc("get_social_notifications", { p_limit: Math.max(1, Math.min(100, Number(limit) || 40)) }),
         markSocialNotificationsRead: (ids = null) => callFriendRpc("mark_social_notifications_read", {
@@ -33500,7 +33553,10 @@
         }),
         claimCosmeticGift: (giftId) => callFriendRpc("claim_cosmetic_gift", { p_gift_id: giftId }),
         declineCosmeticGift: (giftId) => callFriendRpc("decline_cosmetic_gift", { p_gift_id: giftId }),
-        getOrCreateConversation: (targetId) => callFriendRpc("get_or_create_conversation_by_key", { p_player_key: targetId }),
+        getOrCreateConversation: (targetId) => callCompatibleSocialRpc({
+          keyName: "get_or_create_conversation_by_key", keyArgs: { p_player_key: targetId },
+          legacyName: "get_or_create_conversation", legacyArgs: () => ({ p_target_user: legacySocialUuid(targetId) })
+        }),
         listConversations: (limit = 40) => callFriendRpc("list_conversations", { p_limit: Math.max(1, Math.min(100, Number(limit) || 40)) }),
         getConversationMessages: (conversationId, before = null, limit = 50) => callFriendRpc("get_conversation_messages", { p_conversation_id: conversationId, p_before: before, p_limit: Math.max(1, Math.min(100, Number(limit) || 50)) }),
         getConversationMessagesSince: (conversationId, since = null, limit = 100) => callFriendRpc("get_conversation_messages_since", { p_conversation_id: conversationId, p_since: since, p_limit: Math.max(1, Math.min(200, Number(limit) || 100)) }),
@@ -33526,25 +33582,60 @@
         getFriendDirectory: () => callFriendRpc("get_friend_directory"),
         touchFriendPresence: (connected = true) => callFriendRpc("touch_friend_presence", { p_connected: Boolean(connected) }),
         setFriendPresenceStatus: (status = "online", connected = true) => callFriendRpc("set_social_presence", { p_status: String(status || "online"), p_connected: Boolean(connected) }),
-        getSocialPlayerProfile: (targetId) => callFriendRpc("get_public_player_profile_by_key", { p_player_key: targetId }),
-        getActiveFriendGame: (targetId) => callFriendRpc("get_active_friend_game_by_key", { p_player_key: targetId }),
-        sendFriendRequest: (targetId) => callFriendRpc("send_friend_request_by_key", { p_player_key: targetId }),
+        getSocialPlayerProfile: (targetId) => callCompatibleSocialRpc({
+          keyName: "get_public_player_profile_by_key", keyArgs: { p_player_key: targetId },
+          legacyName: "get_public_player_profile", legacyArgs: () => ({ p_target_user: legacySocialUuid(targetId) }),
+          adaptLegacyResult: sanitizeLegacyPublicProfile
+        }),
+        getActiveFriendGame: (targetId) => callCompatibleSocialRpc({
+          keyName: "get_active_friend_game_by_key", keyArgs: { p_player_key: targetId },
+          legacyName: "get_active_friend_game", legacyArgs: () => ({ p_target_user: legacySocialUuid(targetId) })
+        }),
+        sendFriendRequest: (targetId) => callCompatibleSocialRpc({
+          keyName: "send_friend_request_by_key", keyArgs: { p_player_key: targetId },
+          legacyName: "send_friend_request", legacyArgs: () => ({ target_user: legacySocialUuid(targetId) })
+        }),
         respondFriendRequest: (requestId, accept) => callFriendRpc("respond_to_friend_request", { request_id: requestId, accept_request: Boolean(accept) }),
         cancelFriendRequest: (requestId) => callFriendRpc("cancel_friend_request", { request_id: requestId }),
-        removeFriend: (targetId) => callFriendRpc("remove_friend_by_key", { p_player_key: targetId }),
-        submitPlayerReport: (subjectUserId, contextType, contextId, reason) => callFriendRpc("submit_user_report_by_key", {
-          p_player_key: String(subjectUserId || ""),
-          p_context_type: String(contextType || "other"),
-          p_context_id: String(contextId || ""),
-          p_reason: String(reason || "")
+        removeFriend: (targetId) => callCompatibleSocialRpc({
+          keyName: "remove_friend_by_key", keyArgs: { p_player_key: targetId },
+          legacyName: "remove_friend", legacyArgs: () => ({ target_user: legacySocialUuid(targetId) })
         }),
-        createFriendChallenge: (challenge) => callFriendRpc("create_game_challenge_by_key", {
-          p_player_key: challenge?.targetId || null,
-          p_code: String(challenge?.code || ""),
-          p_invite_type: String(challenge?.inviteType || "private"),
-          p_game_type: String(challenge?.gameType || "casual"),
-          p_color: String(challenge?.color || "random"),
-          p_clock: String(challenge?.clock || "10+0")
+        submitPlayerReport: (subjectUserId, contextType, contextId, reason) => callCompatibleSocialRpc({
+          keyName: "submit_user_report_by_key",
+          keyArgs: {
+            p_player_key: String(subjectUserId || ""),
+            p_context_type: String(contextType || "other"),
+            p_context_id: String(contextId || ""),
+            p_reason: String(reason || "")
+          },
+          legacyName: "submit_user_report",
+          legacyArgs: () => ({
+            p_subject_user_id: legacySocialUuid(subjectUserId),
+            p_context_type: String(contextType || "other"),
+            p_context_id: String(contextId || ""),
+            p_reason: String(reason || "")
+          })
+        }),
+        createFriendChallenge: (challenge) => callCompatibleSocialRpc({
+          keyName: "create_game_challenge_by_key",
+          keyArgs: {
+            p_player_key: challenge?.targetId || null,
+            p_code: String(challenge?.code || ""),
+            p_invite_type: String(challenge?.inviteType || "private"),
+            p_game_type: String(challenge?.gameType || "casual"),
+            p_color: String(challenge?.color || "random"),
+            p_clock: String(challenge?.clock || "10+0")
+          },
+          legacyName: "create_game_challenge",
+          legacyArgs: () => ({
+            p_target_id: legacySocialUuid(challenge?.targetId, { optional: true }),
+            p_code: String(challenge?.code || ""),
+            p_invite_type: String(challenge?.inviteType || "private"),
+            p_game_type: String(challenge?.gameType || "casual"),
+            p_color: String(challenge?.color || "random"),
+            p_clock: String(challenge?.clock || "10+0")
+          })
         }),
         getFriendChallenge: (code) => callFriendRpc("get_game_challenge", { p_code: String(code || "") }),
         getFriendSpectatorChallenge: (code) => callFriendRpc("get_game_challenge_spectator", { p_code: String(code || "") }),

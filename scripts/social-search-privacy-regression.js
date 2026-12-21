@@ -100,8 +100,16 @@ for (const rpc of [
   "submit_user_report_by_key",
   "create_game_challenge_by_key"
 ]) {
-  assert.match(app, new RegExp(`callFriendRpc\\("${rpc}"`), `client uses ${rpc}`);
+  assert.match(app, new RegExp(`keyName: "${rpc}"`), `client retains the key-based ${rpc} contract`);
 }
+const compatibilityStart = app.indexOf("const legacySocialRpcNames = new Set([");
+const compatibilityEnd = app.indexOf("// Keep global rankings available", compatibilityStart);
+const compatibility = compatibilityStart >= 0 && compatibilityEnd > compatibilityStart
+  ? app.slice(compatibilityStart, compatibilityEnd)
+  : "";
+assert.match(compatibility, /includes\("social-legacy"\)/, "legacy social paths require a separate explicit capability");
+assert.doesNotMatch(compatibility, /catch\s*\(/, "legacy social paths cannot retry after a key-RPC failure");
+assert.match(compatibility, /sanitizeLegacyPublicProfile[\s\S]*?id:\s*_internalId[\s\S]*?public_id:\s*_publicIdSnake/, "legacy profile compatibility strips identifiers before returning UI data");
 assert.match(app, /supabase\.rpc\("username_exists"/, "signup uses the boolean username RPC");
 assert.doesNotMatch(app, /profiles\?username=eq\./, "signup no longer queries raw profiles");
 assert.match(app, /const ownerId = String\(account\?\.authUserId \|\| account\?\.publicId \|\| ""\);/, "profile updates target the authenticated owner ID");

@@ -48,6 +48,7 @@ function getAuthRedirectOrigins() {
 const publicBackendCapabilityNames = new Set([
   "username-availability",
   "social",
+  "social-legacy",
   "daily-puzzle",
   "lessons",
   "progression"
@@ -57,6 +58,8 @@ function getPublicBackendCapabilities() {
   // This is a public UX contract, not an authorization boundary. Database
   // grants and RLS remain authoritative. An unset or misspelled capability
   // fails closed, so an unrehearsed RPC cannot be called by the release UI.
+  // social-legacy may be enabled only after the project-specific containment
+  // postflight verifies every reviewed legacy RPC is authenticated-only.
   const configured = String(process.env.NSCHESS_RELEASE_BACKEND_CAPABILITIES || "")
     .split(",")
     .map((value) => value.trim().toLowerCase())
