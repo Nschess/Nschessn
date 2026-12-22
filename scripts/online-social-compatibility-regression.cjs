@@ -2,7 +2,7 @@
 
 // Static proof for the deliberately narrow frontend bridge. This validates the
 // reviewed local SQL contracts only; deployment still requires a live catalog
-// preflight before NSCHESS_RELEASE_BACKEND_CAPABILITIES=social-legacy is set.
+// preflight before each narrow legacy capability is configured.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 
@@ -23,18 +23,24 @@ function section(source, start, end) {
   return source.slice(startAt, endAt);
 }
 
-const compatibility = section(app, "const legacySocialRpcNames = new Set([", "// Keep global rankings available");
-assert.match(compatibility, /includes\("social"\)[\s\S]*?includes\("social-legacy"\)/, "legacy bridge requires a separate deployment capability");
+const compatibility = section(app, "const legacySocialCapabilityByRpc = Object.freeze({", "// Keep global rankings available");
+assert.match(compatibility, /includes\("social"\)[\s\S]*?legacySocialCapabilityByRpc\[legacyName\][\s\S]*?assertReleaseCapability\(legacyCapability\)/, "legacy bridge requires a separate per-contract deployment capability");
 assert.doesNotMatch(compatibility, /catch\s*\(/, "legacy bridge never retries after a modern-RPC error");
 assert.match(compatibility, /legacySocialUuid[\s\S]*?\[1-5\]\[0-9a-f\]\{3\}[\s\S]*?That player is unavailable on this deployment/, "legacy bridge validates versioned UUID targets");
 assert.match(compatibility, /sanitizeLegacyPublicProfile[\s\S]*?id:\s*_internalId[\s\S]*?publicId:\s*_publicId[\s\S]*?public_id:\s*_publicIdSnake/, "legacy profile responses lose internal identifiers");
 
-const legacyRpcs = [
-  "get_public_player_profile", "send_friend_request", "remove_friend", "block_user", "unblock_user",
-  "get_or_create_conversation", "get_active_friend_game", "create_game_challenge", "submit_user_report"
-];
-for (const rpc of legacyRpcs) {
-  assert.match(compatibility, new RegExp(`"${rpc}"`), `legacy bridge allowlists ${rpc}`);
+for (const [rpc, capability] of Object.entries({
+  get_public_player_profile: "social-legacy-profiles",
+  get_active_friend_game: "social-legacy-profiles",
+  create_game_challenge: "social-legacy-challenges",
+  send_friend_request: "social-legacy-connections",
+  remove_friend: "social-legacy-connections",
+  block_user: "social-legacy-connections",
+  unblock_user: "social-legacy-connections",
+  get_or_create_conversation: "social-legacy-connections",
+  submit_user_report: "social-legacy-reporting"
+})) {
+  assert.match(compatibility, new RegExp(`${rpc}:\\s*"${capability}"`), `legacy bridge gates ${rpc} with ${capability}`);
 }
 
 const request = section(friends, "create or replace function public.send_friend_request", "create or replace function public.respond_to_friend_request");

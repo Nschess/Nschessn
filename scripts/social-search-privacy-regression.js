@@ -102,12 +102,26 @@ for (const rpc of [
 ]) {
   assert.match(app, new RegExp(`keyName: "${rpc}"`), `client retains the key-based ${rpc} contract`);
 }
-const compatibilityStart = app.indexOf("const legacySocialRpcNames = new Set([");
+const compatibilityStart = app.indexOf("const legacySocialCapabilityByRpc = Object.freeze({");
 const compatibilityEnd = app.indexOf("// Keep global rankings available", compatibilityStart);
 const compatibility = compatibilityStart >= 0 && compatibilityEnd > compatibilityStart
   ? app.slice(compatibilityStart, compatibilityEnd)
   : "";
-assert.match(compatibility, /includes\("social-legacy"\)/, "legacy social paths require a separate explicit capability");
+assert.match(compatibility, /legacySocialCapabilityByRpc\[legacyName\][\s\S]*?assertReleaseCapability\(legacyCapability\)/,
+  "legacy social paths require an explicit per-contract capability");
+for (const [rpc, capability] of Object.entries({
+  get_public_player_profile: "social-legacy-profiles",
+  get_active_friend_game: "social-legacy-profiles",
+  create_game_challenge: "social-legacy-challenges",
+  send_friend_request: "social-legacy-connections",
+  remove_friend: "social-legacy-connections",
+  block_user: "social-legacy-connections",
+  unblock_user: "social-legacy-connections",
+  get_or_create_conversation: "social-legacy-connections",
+  submit_user_report: "social-legacy-reporting"
+})) {
+  assert.match(compatibility, new RegExp(`${rpc}:\\s*"${capability}"`), `${rpc} has the intended narrow capability`);
+}
 assert.doesNotMatch(compatibility, /catch\s*\(/, "legacy social paths cannot retry after a key-RPC failure");
 assert.match(compatibility, /sanitizeLegacyPublicProfile[\s\S]*?id:\s*_internalId[\s\S]*?public_id:\s*_publicIdSnake/, "legacy profile compatibility strips identifiers before returning UI data");
 assert.match(app, /supabase\.rpc\("username_exists"/, "signup uses the boolean username RPC");

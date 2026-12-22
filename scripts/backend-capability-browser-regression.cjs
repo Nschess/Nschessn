@@ -133,19 +133,12 @@ const keySocialRpcs = [
   "submit_user_report_by_key",
   "create_game_challenge_by_key"
 ];
-const legacySocialRpcs = [
-  "get_public_player_profile",
-  "get_active_friend_game",
-  "send_friend_request",
-  "remove_friend",
-  "block_user",
-  "unblock_user",
-  "get_or_create_conversation",
-  "submit_user_report",
-  "create_game_challenge"
+const socialActionNames = [
+  "profile", "activeGame", "friendRequest", "removeFriend", "block", "unblock",
+  "conversation", "report", "challenge"
 ];
 
-async function runSocialCompatibilityCase(browser, origin, capabilities) {
+async function runSocialCompatibilityCase(browser, origin, capabilities, actions = socialActionNames) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   await context.addInitScript(() => {
     localStorage.setItem("checkmateQuest.firstVisitSetup.v1", JSON.stringify({ done: true, skipped: true }));
@@ -188,25 +181,31 @@ async function runSocialCompatibilityCase(browser, origin, capabilities) {
   const page = await context.newPage();
   try {
     await page.goto(`${origin}/#friends`, { waitUntil: "domcontentloaded" });
-    return await page.evaluate(async (targetId) => {
+    return await page.evaluate(async ({ targetId, requestedActions }) => {
       const provider = window.CheckmateQuestAuthProvider;
       if (!provider) throw new Error("social compatibility provider was not created");
       window.__socialCompatibilityFixture.rpcCalls = [];
-      try {
-        const profile = await provider.getSocialPlayerProfile(targetId);
-        await provider.getActiveFriendGame(targetId);
-        await provider.sendFriendRequest(targetId);
-        await provider.removeFriend(targetId);
-        await provider.blockUser(targetId);
-        await provider.unblockUser(targetId);
-        await provider.getOrCreateConversation(targetId);
-        await provider.submitPlayerReport(targetId, "other", "fixture", "Fixture report");
-        await provider.createFriendChallenge({ targetId, code: "FIXTURE42", inviteType: "private", gameType: "casual", color: "random", clock: "5+0" });
-        return { profile, rpcCalls: window.__socialCompatibilityFixture.rpcCalls };
-      } catch (error) {
-        return { error: { message: String(error?.message || error), code: String(error?.code || "") }, rpcCalls: window.__socialCompatibilityFixture.rpcCalls };
+      const operations = {
+        profile: () => provider.getSocialPlayerProfile(targetId),
+        activeGame: () => provider.getActiveFriendGame(targetId),
+        friendRequest: () => provider.sendFriendRequest(targetId),
+        removeFriend: () => provider.removeFriend(targetId),
+        block: () => provider.blockUser(targetId),
+        unblock: () => provider.unblockUser(targetId),
+        conversation: () => provider.getOrCreateConversation(targetId),
+        report: () => provider.submitPlayerReport(targetId, "other", "fixture", "Fixture report"),
+        challenge: () => provider.createFriendChallenge({ targetId, code: "FIXTURE42", inviteType: "private", gameType: "casual", color: "random", clock: "5+0" })
+      };
+      const outcomes = {};
+      for (const action of requestedActions) {
+        try {
+          outcomes[action] = { value: await operations[action]() };
+        } catch (error) {
+          outcomes[action] = { error: { message: String(error?.message || error), code: String(error?.code || "") } };
+        }
       }
-    }, socialTargetId);
+      return { outcomes, rpcCalls: window.__socialCompatibilityFixture.rpcCalls };
+    }, { targetId: socialTargetId, requestedActions: actions });
   } finally {
     await context.close();
   }
@@ -226,21 +225,27 @@ async function main() {
     assert.equal(enabled.fixture.signUps, 1, "enabled username capability must continue to the normal registration call");
     assert.doesNotMatch(enabled.usernameError, /availability is temporarily unavailable/i, "enabled username capability must not render the disabled-capability error");
 
-    const disabledSocial = await runSocialCompatibilityCase(browser, origin, []);
-    assert.equal(disabledSocial.error?.code, "BACKEND_FEATURE_UNAVAILABLE", `missing social capability must fail closed: ${JSON.stringify(disabledSocial)}`);
+    const disabledSocial = await runSocialCompatibilityCase(browser, origin, [], ["profile"]);
+    assert.equal(disabledSocial.outcomes.profile?.error?.code, "BACKEND_FEATURE_UNAVAILABLE", `missing social capability must fail closed: ${JSON.stringify(disabledSocial)}`);
     assert.deepEqual(disabledSocial.rpcCalls, [], "missing social capability must not attempt a legacy or key RPC");
 
     const keySocial = await runSocialCompatibilityCase(browser, origin, ["social"]);
-    assert.equal(keySocial.error, undefined, `key-based social contract failed: ${JSON.stringify(keySocial)}`);
+    for (const action of socialActionNames) assert.equal(keySocial.outcomes[action]?.error, undefined, `key-based ${action} contract failed: ${JSON.stringify(keySocial)}`);
     assert.deepEqual(keySocial.rpcCalls.map((call) => call.name), keySocialRpcs, "social capability must call only key-based RPCs");
 
-    const legacySocial = await runSocialCompatibilityCase(browser, origin, ["social-legacy"]);
-    assert.equal(legacySocial.error, undefined, `reviewed legacy social contract failed: ${JSON.stringify(legacySocial)}`);
-    assert.deepEqual(legacySocial.rpcCalls.map((call) => call.name), legacySocialRpcs, "explicit legacy capability must call only the reviewed legacy RPCs");
-    assert.equal(Object.hasOwn(legacySocial.profile || {}, "id"), false, "legacy profile compatibility must strip the internal UUID");
-    assert.equal(Object.hasOwn(legacySocial.profile || {}, "publicId"), false, "legacy profile compatibility must strip the public identifier");
-    assert.equal(legacySocial.rpcCalls[0]?.args?.p_target_user, socialTargetId, "legacy profile compatibility must preserve the validated target UUID");
-    console.log("backend-capability-browser-regression: username and key/legacy social contracts are capability-gated and fail closed by default");
+    const narrowLegacy = await runSocialCompatibilityCase(browser, origin, ["social-legacy-profiles", "social-legacy-challenges"], ["profile", "activeGame", "challenge", "friendRequest", "report"]);
+    for (const action of ["profile", "activeGame", "challenge"]) assert.equal(narrowLegacy.outcomes[action]?.error, undefined, `narrow legacy ${action} contract failed: ${JSON.stringify(narrowLegacy)}`);
+    assert.equal(narrowLegacy.outcomes.friendRequest?.error?.code, "BACKEND_FEATURE_UNAVAILABLE", "unapproved connection RPC must fail before network invocation");
+    assert.equal(narrowLegacy.outcomes.report?.error?.code, "BACKEND_FEATURE_UNAVAILABLE", "missing report RPC must remain hard-gated");
+    assert.deepEqual(narrowLegacy.rpcCalls.map((call) => call.name), ["get_public_player_profile", "get_active_friend_game", "create_game_challenge"], "narrow capabilities must call only their reviewed legacy RPCs");
+    assert.equal(Object.hasOwn(narrowLegacy.outcomes.profile?.value || {}, "id"), false, "legacy profile compatibility must strip the internal UUID");
+    assert.equal(Object.hasOwn(narrowLegacy.outcomes.profile?.value || {}, "publicId"), false, "legacy profile compatibility must strip the public identifier");
+    assert.equal(narrowLegacy.rpcCalls[0]?.args?.p_target_user, socialTargetId, "legacy profile compatibility must preserve the validated target UUID");
+
+    const connectionLegacy = await runSocialCompatibilityCase(browser, origin, ["social-legacy-connections"], ["friendRequest", "removeFriend", "block", "unblock", "conversation"]);
+    for (const action of ["friendRequest", "removeFriend", "block", "unblock", "conversation"]) assert.equal(connectionLegacy.outcomes[action]?.error, undefined, `connection capability routing failed for ${action}: ${JSON.stringify(connectionLegacy)}`);
+    assert.deepEqual(connectionLegacy.rpcCalls.map((call) => call.name), ["send_friend_request", "remove_friend", "block_user", "unblock_user", "get_or_create_conversation"], "connection capability must call only its five legacy RPCs");
+    console.log("backend-capability-browser-regression: username and granular key/legacy social contracts are capability-gated and fail closed by default");
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));

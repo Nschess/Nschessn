@@ -32987,7 +32987,9 @@
       const knownReleaseCapabilities = new Set([
         "username-availability",
         "social",
-        "social-legacy",
+        "social-legacy-profiles",
+        "social-legacy-challenges",
+        "social-legacy-connections",
         "daily-puzzle",
         "lessons",
         "progression"
@@ -33014,7 +33016,10 @@
       const releaseCapabilityMessages = Object.freeze({
         "username-availability": "Chess-name availability is not ready on this deployment. Please try again after the release check is complete.",
         social: "Player connections are not ready on this deployment. Quick Match remains available.",
-        "social-legacy": "Player connections are not ready on this deployment. Quick Match remains available.",
+        "social-legacy-profiles": "Player-profile connections are not ready on this deployment. Quick Match remains available.",
+        "social-legacy-challenges": "Friendly Challenges are not ready on this deployment. Quick Match remains available.",
+        "social-legacy-connections": "Friends, blocking, and private messaging are not ready on this deployment. Quick Match remains available.",
+        "social-legacy-reporting": "In-app reporting is not ready on this deployment. Please use the published support channel.",
         "daily-puzzle": "Today's verified puzzle is not ready on this deployment.",
         lessons: "Server-verified lessons are not ready on this deployment.",
         progression: "Verified progress is not ready on this deployment."
@@ -33332,20 +33337,24 @@
         return data;
       };
 
-      // A small, explicit bridge for the already-deployed authenticated social
-      // RPCs. It is deliberately opt-in: an unset capability stays fail-closed
-      // rather than retrying a legacy write after any key-RPC failure.
-      const legacySocialRpcNames = new Set([
-        "get_public_player_profile",
-        "send_friend_request",
-        "remove_friend",
-        "block_user",
-        "unblock_user",
-        "get_or_create_conversation",
-        "get_active_friend_game",
-        "create_game_challenge",
-        "submit_user_report"
-      ]);
+      // A small, explicit bridge for already-deployed authenticated social
+      // RPCs. It is deliberately opt-in per contract: an unset capability
+      // stays fail-closed rather than retrying a legacy write after any
+      // key-RPC failure.
+      const legacySocialCapabilityByRpc = Object.freeze({
+        get_public_player_profile: "social-legacy-profiles",
+        get_active_friend_game: "social-legacy-profiles",
+        create_game_challenge: "social-legacy-challenges",
+        send_friend_request: "social-legacy-connections",
+        remove_friend: "social-legacy-connections",
+        block_user: "social-legacy-connections",
+        unblock_user: "social-legacy-connections",
+        get_or_create_conversation: "social-legacy-connections",
+        // Reporting has no verified production contract and is deliberately
+        // omitted from the server capability allowlist, so it always fails
+        // before the browser can issue this missing legacy RPC.
+        submit_user_report: "social-legacy-reporting"
+      });
       const legacySocialUuid = (value, { optional = false } = {}) => {
         const normalized = String(value || "").trim();
         if (!normalized && optional) return null;
@@ -33367,12 +33376,11 @@
         if (config.backendCapabilities.includes("social")) {
           return callFriendRpc(keyName, keyArgs);
         }
-        if (!config.backendCapabilities.includes("social-legacy")) {
-          return assertReleaseCapability("social");
-        }
-        if (!legacySocialRpcNames.has(legacyName)) {
+        const legacyCapability = legacySocialCapabilityByRpc[legacyName];
+        if (!legacyCapability) {
           throw new Error("This player action is not available on this deployment.");
         }
+        await assertReleaseCapability(legacyCapability);
         const result = await callFriendRpc(legacyName, typeof legacyArgs === "function" ? legacyArgs() : legacyArgs);
         return typeof adaptLegacyResult === "function" ? adaptLegacyResult(result) : result;
       };
