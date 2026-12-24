@@ -45502,3 +45502,337 @@ body:not(.site-tab-mode) #top > .home-command-deck .home-mode-links a:focus-visi
   body:not(.site-tab-mode) #top > .home-command-deck .home-mode-links a { border-color: rgba(190, 172, 132, .22); }
   body:not(.site-tab-mode) #top > .home-command-deck .home-mode-links .home-mode-icon { color: var(--ns-gold-bright); }
 }
+
+/* Player Level and NsChess League are read-only renderings of existing,
+   verified account/leaderboard values. The circular level mark and tiered
+   league crests remain distinct at a compact reading size without motion. */
+.progression-badge {
+  --progression-ink: #d8bd77;
+  --progression-panel: rgba(216, 189, 119, .09);
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--progression-ink) 42%, transparent);
+  border-radius: 10px;
+  color: var(--progression-ink);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--progression-panel) 88%, transparent), rgba(8, 20, 35, .32));
+  box-shadow: inset 0 1px 0 rgba(255, 247, 222, .08);
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.progression-badge-mark {
+  display: block;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  overflow: visible;
+}
+
+.progression-badge-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 5px 7px 5px 0;
+}
+
+.progression-badge-copy strong,
+.progression-badge-copy small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progression-badge-copy strong {
+  color: var(--ns-text, #f1f5f9);
+  font-size: .7rem;
+  font-weight: 850;
+  letter-spacing: .015em;
+}
+
+.progression-badge-copy small {
+  color: color-mix(in srgb, var(--progression-ink) 78%, var(--ns-muted, #b8c6d7));
+  font-size: .55rem;
+  font-weight: 800;
+  letter-spacing: .075em;
+  text-transform: uppercase;
+}
+
+.progression-badge--level {
+  --progression-ink: #99cec8;
+  --progression-panel: rgba(104, 177, 169, .14);
+}
+
+.progression-badge--level .progression-level-orbit {
+  fill: rgba(104, 177, 169, .09);
+  stroke: currentColor;
+  stroke-width: 2.2;
+}
+
+.progression-badge--level .progression-level-star {
+  fill: currentColor;
+  opacity: .78;
+}
+
+.progression-badge--level .progression-level-core {
+  fill: none;
+  stroke: #e5f3ec;
+  stroke-linecap: round;
+  stroke-width: 1.65;
+}
+
+.progression-badge--level :is(.progression-level-inner-ring, .progression-level-metal-frame, .progression-level-laurel, .progression-level-crown, .progression-level-legend-rays) {
+  display: none;
+  fill: none;
+  stroke: #dfc579;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.progression-badge--level[data-level-prestige="guardian"] .progression-level-inner-ring {
+  display: block;
+  stroke: rgba(229, 243, 236, .8);
+  stroke-dasharray: 2 2.2;
+  stroke-width: 1.15;
+}
+
+.progression-badge--level[data-level-prestige="master"] {
+  --progression-ink: #9ed9d2;
+  --progression-panel: rgba(110, 193, 183, .16);
+  border-color: rgba(222, 197, 121, .56);
+}
+
+.progression-badge--level[data-level-prestige="master"] :is(.progression-level-inner-ring, .progression-level-metal-frame) {
+  display: block;
+}
+
+.progression-badge--level[data-level-prestige="master"] .progression-level-inner-ring {
+  stroke: rgba(229, 243, 236, .76);
+  stroke-width: 1.1;
+}
+
+.progression-badge--level[data-level-prestige="master"] .progression-level-metal-frame {
+  stroke-width: 1.35;
+}
+
+.progression-badge--level[data-level-prestige="grandmaster"] {
+  --progression-ink: #aadfd8;
+  --progression-panel: rgba(121, 202, 191, .18);
+  border-color: rgba(222, 197, 121, .7);
+}
+
+.progression-badge--level[data-level-prestige="grandmaster"] :is(.progression-level-inner-ring, .progression-level-metal-frame, .progression-level-laurel, .progression-level-crown) {
+  display: block;
+}
+
+.progression-badge--level[data-level-prestige="grandmaster"] .progression-level-inner-ring { stroke: rgba(229, 243, 236, .82); stroke-width: 1.1; }
+.progression-badge--level[data-level-prestige="grandmaster"] .progression-level-metal-frame { stroke-width: 1.35; }
+.progression-badge--level[data-level-prestige="grandmaster"] .progression-level-laurel { stroke-width: 1.3; }
+.progression-badge--level[data-level-prestige="grandmaster"] .progression-level-crown { fill: rgba(222, 197, 121, .14); stroke-width: 1.2; }
+
+.progression-badge--level[data-level-prestige="legend"] {
+  --progression-ink: #b9e6df;
+  --progression-panel: rgba(202, 175, 95, .15);
+  border-color: rgba(241, 207, 112, .8);
+  box-shadow: inset 0 1px 0 rgba(255, 247, 222, .16), 0 0 0 1px rgba(241, 207, 112, .08);
+}
+
+.progression-badge--level[data-level-prestige="legend"] :is(.progression-level-inner-ring, .progression-level-metal-frame, .progression-level-laurel, .progression-level-crown, .progression-level-legend-rays) {
+  display: block;
+}
+
+.progression-badge--level[data-level-prestige="legend"] .progression-level-inner-ring { stroke: rgba(255, 246, 217, .88); stroke-width: 1.1; }
+.progression-badge--level[data-level-prestige="legend"] .progression-level-metal-frame { stroke: #f1cf70; stroke-width: 1.5; }
+.progression-badge--level[data-level-prestige="legend"] .progression-level-laurel { stroke-width: 1.35; }
+.progression-badge--level[data-level-prestige="legend"] .progression-level-crown { fill: rgba(241, 207, 112, .18); stroke-width: 1.25; }
+.progression-badge--level[data-level-prestige="legend"] .progression-level-legend-rays { stroke: #f8df91; stroke-width: 1.35; }
+
+.progression-level-number { display: none; }
+
+.progression-badge--league .progression-league-crest {
+  fill: currentColor;
+  opacity: .82;
+}
+
+.progression-badge--league .progression-league-inset {
+  fill: rgba(7, 17, 31, .74);
+  stroke: rgba(255, 249, 228, .78);
+  stroke-width: 1.35;
+}
+
+.progression-badge--league .progression-league-pip,
+.progression-badge--league .progression-league-ornament {
+  fill: #fff6d9;
+}
+
+.progression-badge--league[data-league="bronze"] { --progression-ink: #bf8a62; --progression-panel: rgba(191, 138, 98, .14); }
+.progression-badge--league[data-league="silver"] { --progression-ink: #becadb; --progression-panel: rgba(190, 202, 219, .13); }
+.progression-badge--league[data-league="gold"] { --progression-ink: #e0bd68; --progression-panel: rgba(224, 189, 104, .14); }
+.progression-badge--league[data-league="platinum"] { --progression-ink: #83c9c8; --progression-panel: rgba(131, 201, 200, .14); }
+.progression-badge--league[data-league="diamond"] { --progression-ink: #83b9e4; --progression-panel: rgba(131, 185, 228, .14); }
+.progression-badge--league[data-league="master"] { --progression-ink: #c08cc8; --progression-panel: rgba(192, 140, 200, .14); }
+.progression-badge--league[data-league="grandmaster"] { --progression-ink: #e48383; --progression-panel: rgba(228, 131, 131, .14); }
+.progression-badge--league[data-league="legend"] { --progression-ink: #f1cf70; --progression-panel: rgba(241, 207, 112, .16); }
+
+.player-flex-progression {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.site-header .player-flex-progression .progression-badge {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  justify-content: center;
+  padding: 0;
+  border-radius: 7px;
+}
+
+.site-header .player-flex-progression .progression-badge--level {
+  width: 35px;
+  flex-basis: 35px;
+  justify-content: flex-start;
+  padding-right: 3px;
+}
+
+.site-header .player-flex-progression .progression-badge-mark {
+  width: 18px;
+  height: 18px;
+  flex-basis: 18px;
+}
+
+.site-header .player-flex-progression .progression-badge-copy {
+  position: absolute;
+}
+
+.site-header .player-flex-progression .progression-badge--level .progression-level-number {
+  display: inline-grid;
+  min-width: 11px;
+  place-items: center;
+  color: #f6f1df;
+  font-size: .48rem;
+  font-weight: 900;
+  letter-spacing: -.035em;
+  line-height: 1;
+}
+
+.profile-progression-identity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.profile-progression-identity .progression-badge {
+  min-height: 44px;
+  padding-left: 5px;
+}
+
+.profile-progression-identity .progression-badge-mark {
+  width: 36px;
+  height: 36px;
+  flex-basis: 36px;
+}
+
+.profile-progression-identity .progression-badge-copy strong { font-size: .75rem; }
+.profile-progression-identity .progression-badge-copy small { font-size: .59rem; }
+
+.progression-unavailable {
+  color: var(--cq-text-muted, #a9b7c9);
+  font-size: .75rem;
+  font-weight: 700;
+}
+
+.leaderboard-name .progression-badge--leaderboard,
+.home-lower-rankings .progression-badge--leaderboard {
+  gap: 3px;
+  margin-inline-start: 4px;
+  padding: 1px 4px 1px 1px;
+  border-radius: 7px;
+}
+
+.leaderboard-name .progression-badge--leaderboard .progression-badge-mark,
+.home-lower-rankings .progression-badge--leaderboard .progression-badge-mark {
+  width: 19px;
+  height: 19px;
+  flex-basis: 19px;
+}
+
+.leaderboard-name .progression-badge--leaderboard .progression-badge-copy,
+.home-lower-rankings .progression-badge--leaderboard .progression-badge-copy {
+  gap: 0;
+  padding: 2px 1px 2px 0;
+}
+
+.leaderboard-name .progression-badge--leaderboard .progression-badge-copy strong,
+.home-lower-rankings .progression-badge--leaderboard .progression-badge-copy strong { font-size: .53rem; }
+.leaderboard-name .progression-badge--leaderboard .progression-badge-copy small,
+.home-lower-rankings .progression-badge--leaderboard .progression-badge-copy small { display: none; }
+
+.profile-match-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.profile-match-result .progression-badge--result {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.profile-match-result .progression-badge--result .progression-badge-mark {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
+}
+
+.profile-match-current-league {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-top: 1px;
+  color: var(--cq-text-subtle, #aab7c7);
+  font-size: .55rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.profile-match-current-league .progression-badge--result {
+  flex: 0 0 auto;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.profile-match-current-league .progression-badge--result .progression-badge-mark {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
+}
+
+.profile-match-current-league small {
+  overflow: hidden;
+  color: color-mix(in srgb, var(--cq-text-muted, #b8c6d7) 78%, var(--ns-gold, #e0bd68));
+  font-size: inherit;
+  font-weight: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .profile-progression-identity { gap: 6px; }
+  .profile-progression-identity .progression-badge { flex: 1 1 132px; }
+  .profile-progression-identity .progression-badge-mark { width: 32px; height: 32px; flex-basis: 32px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progression-badge { transition: none; }
+}

@@ -4804,6 +4804,79 @@
       ["Level 75 Grandmaster", 1700],
       ["Level 100 Legend", 2500]
     ];
+
+    // Presentation-only progression. These boundaries deliberately consume
+    // existing server-owned XP and rating values; they never settle a game,
+    // grant XP, write a profile, or unlock a reward in the browser.
+    const competitiveLeagueBands = Object.freeze([
+      Object.freeze({ key: "bronze", name: "Bronze", min: 400, max: 699 }),
+      Object.freeze({ key: "silver", name: "Silver", min: 700, max: 999 }),
+      Object.freeze({ key: "gold", name: "Gold", min: 1000, max: 1299 }),
+      Object.freeze({ key: "platinum", name: "Platinum", min: 1300, max: 1599 }),
+      Object.freeze({ key: "diamond", name: "Diamond", min: 1600, max: 1899 }),
+      Object.freeze({ key: "master", name: "Master", min: 1900, max: 2199 }),
+      Object.freeze({ key: "grandmaster", name: "Grandmaster", min: 2200, max: 2499 }),
+      Object.freeze({ key: "legend", name: "Legend", min: 2500, max: 3000, terminal: true })
+    ]);
+
+    function getNsChessLeague(ratingValue) {
+      if (ratingValue === null || ratingValue === undefined || ratingValue === "") return null;
+      const rating = Number(ratingValue);
+      if (!Number.isFinite(rating) || rating < 400 || rating > 3000) return null;
+      const roundedRating = Math.round(rating);
+      const band = competitiveLeagueBands.find((candidate) => roundedRating >= candidate.min && roundedRating <= candidate.max);
+      if (!band) return null;
+      const subdivision = band.terminal ? "" : ["III", "II", "I"][Math.min(2, Math.floor((roundedRating - band.min) / 100))];
+      return Object.freeze({
+        ...band,
+        rating: roundedRating,
+        subdivision,
+        label: `${band.name}${subdivision ? ` ${subdivision}` : ""}`,
+        ariaLabel: `NsChess League: ${band.name}${subdivision ? ` ${subdivision}` : ""}, ${roundedRating} Elo`
+      });
+    }
+
+    function getNsChessPlayerLevel(xpValue) {
+      if (xpValue === null || xpValue === undefined || xpValue === "") return null;
+      const xp = Number(xpValue);
+      if (!Number.isFinite(xp) || xp < 0) return null;
+      const roundedXp = Math.floor(xp);
+      const current = learnerLevels.reduce((best, level) => roundedXp >= level[1] ? level : best, learnerLevels[0]);
+      const next = learnerLevels.find((level) => level[1] > roundedXp) || null;
+      const levelMatch = String(current[0]).match(/^Level\s+(\d+)\s+(.+)$/i);
+      const level = Number(levelMatch?.[1]) || 1;
+      const title = levelMatch?.[2] || "Explorer";
+      const prestige = level >= 100 ? "legend"
+        : level >= 75 ? "grandmaster"
+          : level >= 50 ? "master"
+            : level >= 20 ? "guardian"
+              : "explorer";
+      return Object.freeze({
+        xp: roundedXp,
+        level,
+        title,
+        prestige,
+        currentXp: current[1],
+        nextXp: next?.[1] ?? null,
+        label: `Player Level ${level}`,
+        ariaLabel: `Player Level ${level}, ${roundedXp} XP`
+      });
+    }
+
+    // `profiles.public_id` is only returned by the authenticated owner query.
+    // Do not turn normalizeSupabaseProfileData's safe fallback values (450 Elo
+    // and 0 XP) into badges when that query did not return a profile row.
+    function getAuthoritativeAccountProgression() {
+      if (!isApplicationAuthenticated()) return { rating: null, xp: null };
+      const profileData = applicationAuthAccount?.profileData;
+      if (!profileData || !String(profileData.public_id || "").trim()) return { rating: null, xp: null };
+      const rating = Number(profileData.rating);
+      const xp = Number(profileData.xp);
+      return {
+        rating: Number.isFinite(rating) && rating >= 400 && rating <= 3000 ? Math.round(rating) : null,
+        xp: Number.isFinite(xp) && xp >= 0 ? Math.floor(xp) : null
+      };
+    }
     const profileAvatars = [
       { xp: 0, icon: "\u2726", label: "Rookie Spark Avatar" },
       { xp: 80, icon: "\u2658", label: "Knight Adventurer Avatar" },
@@ -14391,6 +14464,142 @@
       return line;
     }
 
+    const leagueBadgeSilhouettes = Object.freeze({
+      bronze: "M24 4 40 11v13c0 10-6.6 16-16 20C14.6 40 8 34 8 24V11L24 4Z",
+      silver: "M24 3 42 12v12c0 10.9-7.4 17.8-18 21C13.4 41.8 6 34.9 6 24V12L24 3Z",
+      gold: "M24 3 42 10l-3 23-15 12L9 33 6 10 24 3Z",
+      platinum: "M24 2 38 7l8 15-8 17-14 7-14-7-8-17 8-15L24 2Z",
+      diamond: "M24 2 44 15 35 40 24 47 13 40 4 15 24 2Z",
+      master: "M24 2 34 10l11-3-4 12 5 8-12 16-10 5-10-5L2 27l5-8L3 7l11 3L24 2Z",
+      grandmaster: "M24 2 31 9l7-5 2 11 8 5-7 20-17 7-17-7L1 20l8-5 2-11 7 5L24 2Z",
+      legend: "M24 1 31 10l10-4-1 12 8 7-8 17-16 7-16-7L0 25l8-7L7 6l10 4L24 1Z"
+    });
+
+    function createProgressionSvg(kind, model) {
+      const namespace = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(namespace, "svg");
+      svg.setAttribute("class", "progression-badge-mark");
+      svg.setAttribute("viewBox", "0 0 48 48");
+      svg.setAttribute("aria-hidden", "true");
+      const make = (name, attributes) => {
+        const node = document.createElementNS(namespace, name);
+        Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, String(value)));
+        return node;
+      };
+      if (kind === "level") {
+        const prestige = model?.prestige || "explorer";
+        svg.append(
+          make("circle", { class: "progression-level-orbit", cx: 24, cy: 24, r: 19 }),
+          make("path", { class: "progression-level-star", d: "m24 8 3.8 11.8L40 24l-12.2 4.2L24 40l-4.2-11.8L8 24l11.8-4.2L24 8Z" })
+        );
+        if (["guardian", "master", "grandmaster", "legend"].includes(prestige)) {
+          svg.append(make("circle", { class: "progression-level-inner-ring", cx: 24, cy: 24, r: 15.1 }));
+        }
+        if (["master", "grandmaster", "legend"].includes(prestige)) {
+          svg.append(make("path", { class: "progression-level-metal-frame", d: "M24 3.8 33 10l7.2 14-7.2 14L24 44.2 15 38 7.8 24 15 10 24 3.8Z" }));
+        }
+        if (["grandmaster", "legend"].includes(prestige)) {
+          svg.append(
+            make("path", { class: "progression-level-laurel", d: "M10.8 17.5c-3.2 3.1-3.4 10.2.5 14.6M8.9 23.6l4.8.2m-3 4.1 4.2-2.1M37.2 17.5c3.2 3.1 3.4 10.2-.5 14.6m1.9-8.5-4.8.2m3 4.1-4.2-2.1" }),
+            make("path", { class: "progression-level-crown", d: "M16.1 12.5 19.2 15l4.8-5.3 4.8 5.3 3.1-2.5-1 6.3H17.1l-1-6.3Z" })
+          );
+        }
+        if (prestige === "legend") {
+          svg.append(make("path", { class: "progression-level-legend-rays", d: "M24 1.6v4.2M24 42.2v4.2M1.6 24h4.2M42.2 24h4.2M8.2 8.2l3 3M36.8 36.8l3 3M39.8 8.2l-3 3M11.2 36.8l-3 3" }));
+        }
+        svg.append(make("path", { class: "progression-level-core", d: "M24 16v16M16 24h16" }));
+        return svg;
+      }
+      const key = model?.key || "bronze";
+      svg.append(make("path", { class: "progression-league-crest", d: leagueBadgeSilhouettes[key] || leagueBadgeSilhouettes.bronze }));
+      svg.append(make("path", { class: "progression-league-inset", d: "M24 12 33 17v9c0 5.5-3.7 9.2-9 11-5.3-1.8-9-5.5-9-11v-9l9-5Z" }));
+      if (key === "legend") {
+        svg.append(make("path", { class: "progression-league-ornament", d: "m24 16 2.5 5.5 6 .5-4.5 4 1.4 5.8-5.4-3.1-5.4 3.1 1.4-5.8-4.5-4 6-.5L24 16Z" }));
+      } else {
+        const pips = model?.subdivision === "I" ? 3 : model?.subdivision === "II" ? 2 : 1;
+        for (let index = 0; index < pips; index += 1) {
+          svg.append(make("circle", { class: "progression-league-pip", cx: 19 + (index * 5), cy: 26, r: 1.55 }));
+        }
+      }
+      return svg;
+    }
+
+    function createPlayerLevelBadge(level, { variant = "standard", showLabel = true } = {}) {
+      if (!level) return null;
+      const badge = createBookText("span", `progression-badge progression-badge--level progression-badge--${variant}`, "");
+      badge.dataset.progressionKind = "level";
+      badge.dataset.playerLevel = String(level.level);
+      badge.dataset.levelPrestige = level.prestige || "explorer";
+      badge.title = `${level.ariaLabel} · ${level.title}`;
+      badge.append(createProgressionSvg("level", level));
+      const number = createBookText("span", "progression-level-number", String(level.level));
+      number.setAttribute("aria-hidden", "true");
+      badge.append(number);
+      const copy = createBookText("span", "progression-badge-copy", "");
+      copy.append(createBookText("strong", "", `Level ${level.level}`), createBookText("small", "", level.title));
+      if (!showLabel) {
+        copy.classList.add("sr-only");
+        badge.setAttribute("role", "img");
+        badge.setAttribute("aria-label", `${level.ariaLabel} · ${level.title}`);
+      }
+      badge.append(copy);
+      return badge;
+    }
+
+    function createCompetitiveLeagueBadge(league, { variant = "standard", showLabel = true } = {}) {
+      if (!league) return null;
+      const badge = createBookText("span", `progression-badge progression-badge--league progression-badge--${variant}`, "");
+      badge.dataset.progressionKind = "league";
+      badge.dataset.league = league.key;
+      badge.dataset.leagueDivision = league.subdivision || "legend";
+      badge.title = league.ariaLabel;
+      badge.append(createProgressionSvg("league", league));
+      const copy = createBookText("span", "progression-badge-copy", "");
+      copy.append(createBookText("strong", "", league.name), createBookText("small", "", league.subdivision || "League"));
+      if (!showLabel) {
+        copy.classList.add("sr-only");
+        badge.setAttribute("role", "img");
+        badge.setAttribute("aria-label", league.ariaLabel);
+      }
+      badge.append(copy);
+      return badge;
+    }
+
+    function renderProgressionBadges(target, { level = null, league = null, variant = "standard", unavailable = "", showLabel = true } = {}) {
+      if (!target) return;
+      const badges = [
+        createPlayerLevelBadge(level, { variant, showLabel }),
+        createCompetitiveLeagueBadge(league, { variant, showLabel })
+      ].filter(Boolean);
+      if (badges.length) {
+        target.hidden = false;
+        target.dataset.progressionState = "verified";
+        target.replaceChildren(...badges);
+        return;
+      }
+      target.dataset.progressionState = unavailable ? "unavailable" : "hidden";
+      target.hidden = !unavailable;
+      target.replaceChildren(...(unavailable ? [createBookText("span", "progression-unavailable", unavailable)] : []));
+    }
+
+    function renderCurrentPlayerProgressionBadges() {
+      const authoritative = getAuthoritativeAccountProgression();
+      const level = getNsChessPlayerLevel(authoritative.xp);
+      const league = getNsChessLeague(authoritative.rating);
+      document.querySelectorAll("[data-player-progression-badges]").forEach((target) => {
+        const profileSurface = target.dataset.playerProgressionBadges === "profile";
+        renderProgressionBadges(target, {
+          level,
+          league,
+          variant: profileSurface ? "profile" : "header",
+          showLabel: profileSurface,
+          unavailable: profileSurface && isApplicationAuthenticated() && !level && !league
+            ? "Verified level and league are unavailable."
+            : ""
+        });
+      });
+    }
+
     function applyPlayerIdentity(target, source = {}, options = {}) {
       if (!target) return null;
       const model = getPlayerIdentityModel(source, options);
@@ -14909,6 +15118,10 @@
             icons: Array.isArray(account.achievements) && account.achievements.length ? [{ icon: "🏆", label: account.achievements[0] }] : [],
             score,
             tieRating: type === "puzzles" ? puzzleRating : gameRating,
+            // Puzzle ratings are deliberately excluded: NsChess League is
+            // derived from competitive game rating only, and only from the
+            // sanitized global read model rather than a local registry.
+            competitiveRating: type === "puzzles" || !account.__globalLeaderboard ? null : gameRating,
             tieWins: wins,
             tieGames: games,
             primary: type === "puzzles" ? `${formatProfileNumber(puzzleRating)} rating` : `${formatProfileNumber(gameRating)} Elo`,
@@ -14949,6 +15162,8 @@
         nameLine.append(name);
         const identity = getPlayerIdentityModel({ ...entry, name: entry.name, countryCode: entry.countryCode || entry.flag, icons: entry.icons, profileId: entry.id }, { isPlayer: Boolean(entry.isPlayer), variant: "compact", profileId: entry.id });
         renderSharedIdentityLine(nameLine, identity, { nameSelector: ".leaderboard-entry-name", variant: "compact", linkProfile: true, profileTarget: nameLine });
+        const league = getNsChessLeague(entry.competitiveRating);
+        if (league) nameLine.append(createCompetitiveLeagueBadge(league, { variant: "leaderboard" }));
         const avatar = createBookText("span", "player-identity-avatar leaderboard-player-avatar", identity.avatar || entry.name?.slice(0, 1)?.toUpperCase() || "?");
         applySharedAvatarElement(avatar, identity, { variant: "compact" });
         const meta = createBookText("span", "leaderboard-meta", "");
@@ -14982,6 +15197,8 @@
         copy.append(name);
         const identity = getPlayerIdentityModel({ ...entry, name: entry.name, countryCode: entry.countryCode || entry.flag, profileId: entry.id }, { isPlayer: Boolean(entry.isPlayer), variant: "compact", profileId: entry.id });
         renderSharedIdentityLine(copy, identity, { nameSelector: "[data-player-identity-name]", variant: "compact", linkProfile: true, profileTarget: copy });
+        const league = getNsChessLeague(entry.competitiveRating);
+        if (league) copy.append(createCompetitiveLeagueBadge(league, { variant: "leaderboard" }));
         copy.append(createBookText("small", "", entry.meta?.[0] || "Ranked player"));
         row.append(rank, copy, createBookText("em", "home-rank-score", entry.primary));
         return row;
@@ -15286,6 +15503,7 @@
       renderAccountVault(profile);
       renderStyledUsernames(profile.name);
       renderPlayerIdentityExtras(profile);
+      renderCurrentPlayerProgressionBadges();
       renderLeaderboards();
       return profile;
     }
@@ -15458,6 +15676,10 @@
       setContent("[data-profile-match-history]", authenticated ? records.slice(0, 6).map((game) => {
         const resultLabel = game.result === "win" ? "Win" : game.result === "loss" ? "Loss" : game.result === "draw" ? "Draw" : "Aborted";
         const row = createBookText("div", `profile-match-row is-${game.result}`, "");
+        const result = createBookText("span", "profile-match-result", resultLabel);
+        // A completed-game row identifies the signed-in player's verified
+        // current League, not an inferred or historical game-time League.
+        const currentLeague = getNsChessLeague(getAuthoritativeAccountProgression().rating);
         const opponent = createBookText("div", "profile-match-opponent", "");
         const opponentName = createBookText("strong", "", game.opponentName);
         opponent.append(opponentName, createBookText("small", "", `${game.mode} · ${game.moves} moves`));
@@ -15474,7 +15696,16 @@
           isPlayer: false
         }, { isPlayer: false, profileId: game.opponentId, variant: "compact" });
         renderSharedIdentityLine(opponent, opponentModel, { nameSelector: "strong", variant: "compact", linkProfile: Boolean(game.opponentId), profileTarget: opponent });
-        row.append(createBookText("span", "profile-match-result", resultLabel), opponent, createBookText("time", "", formatAccountDate(game.completedAt)));
+        if (currentLeague) {
+          const currentLeagueLine = createBookText("span", "profile-match-current-league", "");
+          currentLeagueLine.title = "Your current verified NsChess League. This is not a historical rank at the time of this match.";
+          currentLeagueLine.append(
+            createCompetitiveLeagueBadge(currentLeague, { variant: "result", showLabel: false }),
+            createBookText("small", "", `Your current League · ${currentLeague.label}`)
+          );
+          opponent.append(currentLeagueLine);
+        }
+        row.append(result, opponent, createBookText("time", "", formatAccountDate(game.completedAt)));
         return row;
       }) : [signInToTrack()]);
       document.querySelectorAll("[data-profile-history-count]").forEach((target) => { target.textContent = authenticated ? (records.length ? `${formatProfileNumber(records.length)} completed` : "No completed games") : "Sign in to track"; });
@@ -34536,6 +34767,7 @@
         }
         if (title) title.textContent = "Sign in to save progress";
         if (email) email.textContent = "";
+        renderCurrentPlayerProgressionBadges();
         return;
       }
       const profile = account.profileData || {};
@@ -34545,6 +34777,7 @@
       if (name) renderSharedIdentityLine(name, accountIdentity, { nameSelector: "#authAccountName", variant: "compact" });
       if (title) title.textContent = profile.title || getDragonProfileSnapshot().rank || "Chess learner";
       if (email) email.textContent = account.email || "Connected account";
+      renderCurrentPlayerProgressionBadges();
       if (new URLSearchParams(location.search).get("authDebug") === "1") {
         console.debug("[Nschess Auth] UI rendered", {
           authenticated,
