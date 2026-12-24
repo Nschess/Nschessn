@@ -15971,9 +15971,19 @@
       const minutes = [5, 10, 15].includes(Number(profile.sessionMinutes)) ? Number(profile.sessionMinutes) : 10;
       const trainingHubReady = trainingHub?.status === "ready";
       const authenticated = isApplicationAuthenticated();
+      const trainingMetrics = document.getElementById("homeTrainingHubMetrics");
+      const ritual = document.getElementById("homeSessionRitual");
+      const missionDock = document.getElementById("homeDailyGoals");
+      const sessionCard = document.getElementById("homeSessionCard");
+      // Guests already have clear Play, Puzzle, and Learn entry points in the
+      // lobby. Keep this continuation area for real signed-in progress only.
+      if (sessionCard) sessionCard.hidden = !authenticated;
+      if (trainingMetrics) trainingMetrics.hidden = !trainingHubReady;
+      if (ritual) ritual.hidden = !trainingHubReady;
+      if (missionDock) missionDock.hidden = !trainingHubReady;
       const unavailableStep = authenticated
         ? ["Your verified progress is loading.", "#top", "Waiting for progress", "", ""]
-        : ["Sign in to load your canonical training plan.", "#login", "Sign in to personalize", "", ""];
+        : ["Sign in to load your training plan.", "#login", "Sign in to personalize", "", ""];
       const sessionStep = trainingHubReady
         ? [trainingHub.recommendation.reason, trainingHub.recommendation.href, trainingHub.recommendation.action, trainingHub.recommendation.homeAction || "", trainingHub.recommendation.homePlan || "", trainingHub.recommendation.lessonId || ""]
         : unavailableStep;
@@ -15986,10 +15996,10 @@
         : authenticated ? "Loading your training plan" : "Start with one useful activity";
       if (sessionCopy) sessionCopy.textContent = trainingHubReady
         ? trainingHub.recommendation.reason
-        : authenticated ? "Fetching your server-settled progress…" : "Sign in to track canonical progress and get a focused next step.";
+        : authenticated ? "Fetching your account progress…" : "Sign in to save progress and get a focused next step.";
       if (sessionMeta) sessionMeta.textContent = trainingHubReady
-        ? `Focus: ${trainingHub.focus?.label || "Training"} · Recent: ${trainingHub.recentActivity?.label || "No recent canonical activity"}`
-        : authenticated ? "Canonical progress loading" : "Signed out · canonical progress unavailable";
+        ? `Focus: ${trainingHub.focus?.label || "Training"} · Recent: ${trainingHub.recentActivity?.label || "No recent activity"}`
+        : authenticated ? "Progress loading" : "Signed out · sign in to save progress";
       if (sessionWhy) sessionWhy.textContent = trainingHubReady
         ? `Why now: ${trainingHub.recommendation.reason} ${trainingHub.focus?.explanation || ""}`.trim()
         : authenticated
@@ -16007,14 +16017,13 @@
         : authenticated
           ? { doneCount: 0, goals: [{ key: "puzzles", label: "Daily Puzzle", href: "#login", done: false, value: 0, target: 3, progress: "Loading" }], complete: false, claimed: false, streak: 0 }
           : { doneCount: 0, goals: [{ key: "puzzles", label: "Daily Puzzle", href: "#login", done: false, value: 0, target: 3, progress: "Sign in to track" }], complete: false, claimed: false, streak: 0 };
-      const ritual = document.getElementById("homeSessionRitual");
       if (ritual) {
         const ritualLabel = trainingHubReady
           ? daily.complete
             ? `Today’s verified Daily Puzzle is complete · Daily goal progress ${daily.goals[0]?.progress || "—"}`
             : `Today’s verified Daily Puzzle: ${daily.goals[0]?.progress || "—"}`
           : authenticated
-            ? "Today’s ritual: canonical progress is loading"
+            ? "Today’s ritual: progress is loading"
             : "Today’s ritual: sign in to personalize";
         ritual.setAttribute("aria-label", ritualLabel);
         ritual.replaceChildren(...daily.goals.map((goal, index) => {
@@ -16051,7 +16060,7 @@
         if (hubLesson) hubLesson.textContent = trainingHub.nextLesson ? trainingHub.nextLesson.title : "All supported lessons complete";
         if (hubLessonStatus) hubLessonStatus.textContent = trainingHub.nextLesson
           ? `${trainingHub.lessonsCompleted} completed · ${trainingHub.focus?.state || "Learning"} · guided path`
-          : `${trainingHub.lessonsCompleted} completed · ${trainingHub.recentActivity?.label || "canonical path complete"}`;
+          : `${trainingHub.lessonsCompleted} completed · ${trainingHub.recentActivity?.label || "Learning path complete"}`;
         const accuracyLabel = trainingHub.puzzleAccuracy === null ? "Accuracy —" : `Accuracy ${trainingHub.puzzleAccuracy}%`;
         if (hubMomentum) hubMomentum.textContent = `${trainingHub.elo ?? "—"} Elo · ${trainingHub.weeklyXp} XP this week · ${accuracyLabel}`;
         if (hubMilestone) hubMilestone.textContent = trainingHub.nextMilestone.label;
@@ -16071,7 +16080,7 @@
         if (hubDaily) hubDaily.textContent = "Daily —";
         if (hubDailyStatus) hubDailyStatus.textContent = "Sign in to load progress";
         if (hubLesson) hubLesson.textContent = "Your next lesson";
-        if (hubLessonStatus) hubLessonStatus.textContent = authenticated ? "Canonical progress is loading" : "Sign in to load progress";
+        if (hubLessonStatus) hubLessonStatus.textContent = authenticated ? "Progress is loading" : "Sign in to load progress";
         if (hubMomentum) hubMomentum.textContent = "Elo — · XP — · Accuracy —";
         if (hubMilestone) hubMilestone.textContent = "Start your training plan";
         if (hubMilestoneLink) { hubMilestoneLink.href = "#login"; delete hubMilestoneLink.dataset.homeAction; delete hubMilestoneLink.dataset.homePlan; }
@@ -16086,7 +16095,7 @@
       }
       if (rewardText) {
         rewardText.textContent = trainingHubReady
-          ? `Daily Puzzle complete · canonical result saved · goal progress ${trainingHub.daily.puzzles}/${trainingHub.daily.target}.`
+          ? `Daily Puzzle complete · result saved · goal progress ${trainingHub.daily.puzzles}/${trainingHub.daily.target}.`
           : daily.claimed
           ? `Mission streak ${daily.streak} days - 50 XP and 50 coins added.`
           : "Daily missions complete - your 50 XP and 50 coin reward is ready.";
@@ -16764,6 +16773,15 @@
       const learningMinutes = canonicalProgress ? Math.round((canonicalProgress.puzzleAttempts * 0.75) + (lessonCount * 3)) : 0;
       const latestReadyReview = authenticated ? matchReviews.find((review) => review?.moves?.length && review?.summary) : null;
       const trainingHub = getTrainingHubModel({ progression: canonicalProgress, profileRating: applicationAuthAccount?.profileData?.rating });
+      const homeShell = document.querySelector(".home-command-shell");
+      const progressPanel = document.getElementById("homeProgressPanel");
+      const continueSection = document.getElementById("homeContinueSection");
+      const homeState = canonicalProgress ? "ready" : authenticated ? "loading" : "guest";
+      if (homeShell) homeShell.dataset.homeState = homeState;
+      // Signed-out and loading accounts must not be presented with empty
+      // metrics as though they were verified player progress.
+      if (progressPanel) progressPanel.hidden = !canonicalProgress;
+      if (continueSection) continueSection.hidden = !(authenticated && (Boolean(canonicalProgress) || Boolean(latestReadyReview) || safeGameStats.played > 0));
       const weeklySummaryEnabled = authenticated && readLearnerProfile().weeklySummary !== "off";
       const weeklyGoal = document.getElementById("homeWeeklyGoal");
       const weeklyGoalTarget = 120;
@@ -16792,7 +16810,7 @@
         } else {
           dailyGoal.textContent = "Daily: —";
           dailyGoal.title = authenticated
-            ? "Daily progress is waiting for the canonical server snapshot."
+            ? "Daily progress is waiting for your account update."
             : "Sign in to track Daily progress.";
         }
       }
@@ -16820,14 +16838,16 @@
           ? ["Progression is loading.", "#login", "Loading training plan", "", ""]
           : onboardingPlan || defaultNextStep;
 
-      welcome.textContent = profileName ? `Welcome back, ${profileName}.` : lessonCount || safePuzzleXp ? "Welcome back." : "Welcome. Start small.";
+      // The header is the sole player-identity component. Keep the lobby
+      // label stable so signed-in names are not repeated in the home shell.
+      welcome.textContent = "Nschess competitive lobby";
       if (delta) {
         const weeklyLine = canonicalProgress?.weekly?.xp
           ? `This week: ${canonicalProgress.weekly.xp} server-settled XP. Next focus: ${focus.practice}.`
           : "";
         delta.textContent = weeklySummaryEnabled && weeklyLine
           ? weeklyLine
-          : canonicalProgress ? "Your next verified activity is ready." : authenticated ? "Progression is loading." : "Sign in to track verified progress.";
+          : canonicalProgress ? "Your next verified activity is ready." : authenticated ? "Your verified progress is loading." : "Choose a game, solve a puzzle, or learn one useful idea.";
         delta.classList.toggle("is-new", Boolean(weeklySummaryEnabled && weeklyLine));
       }
       setHomeStat("homeGamesPlayed", formatProfileNumber(safeGameStats.played), safeGameStats.played ? `${safeGameStats.wins || 0} wins recorded` : "Play one friendly AI game to start this stat.");
@@ -16851,7 +16871,7 @@
         homePuzzleAccuracy.title = hasPuzzleAccuracy
           ? "Based on server-settled puzzle attempts."
           : puzzleAttempts > 0
-            ? "Puzzle accuracy is unavailable in the canonical snapshot."
+            ? "Puzzle accuracy is not available in your current account progress."
             : "Solve a puzzle to establish accuracy.";
       }
       const mainRating = document.getElementById("homeMainRating");
@@ -32495,12 +32515,9 @@
       const nameField = document.getElementById("firstVisitName");
       const skip = document.getElementById("firstVisitSetupSkip");
       const later = document.getElementById("firstVisitSetupLater");
+      const launch = document.getElementById("homePreferencesAction");
       if (!dialog || !form || dialog.dataset.ready) return;
       dialog.dataset.ready = "true";
-
-      const saved = readJsonStorage(firstVisitSetupStorageKey, { done: false });
-      const existingProfile = readLearnerProfile();
-      if (saved?.done || String(existingProfile.name || "").trim()) return;
 
       let returnFocus = null;
       const isHomeHash = () => !window.location.hash || window.location.hash === "#top";
@@ -32522,6 +32539,7 @@
         dialog.hidden = false;
         nameField?.focus({ preventScroll: true });
       };
+      launch?.addEventListener("click", open);
 
       form.addEventListener("submit", (event) => {
         event.preventDefault();
@@ -32569,7 +32587,6 @@
           finishLater();
         }
       });
-      window.setTimeout(open, 550);
     }
 
     function getFirstTimeTourSteps() {

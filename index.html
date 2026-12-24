@@ -138,26 +138,44 @@
       <div class="home-command-shell">
         <header class="home-command-header">
           <div class="home-command-intro">
-            <p class="home-command-kicker"><span class="hero-welcome-dot"></span><span id="homeWelcome">Welcome back.</span></p>
-            <p class="home-welcome-note" id="homeWelcomeDelta">Your next clear idea is waiting.</p>
-            <h1 id="hero-title">Make your next move count.</h1>
-            <p class="home-command-description">A focused chess workspace for the game, puzzle, or lesson that helps you improve today.</p>
+            <p class="home-command-kicker"><span class="hero-welcome-dot"></span><span id="homeWelcome">Nschess competitive lobby</span></p>
+            <h1 id="hero-title">Chess Lobby</h1>
+            <p class="home-command-description" id="homeWelcomeDelta">Play a game, challenge a friend, or build one useful skill.</p>
+            <button class="home-preferences-action" id="homePreferencesAction" type="button">Set your play preferences</button>
           </div>
-          <div class="home-command-player" aria-label="Your player identity">
-            <span class="home-command-avatar">Y</span>
-            <span><strong data-profile-field="name">You</strong><small data-profile-field="title">Ready to play</small></span>
-            <b><span data-profile-field="gameRating">600</span><small>Elo</small></b>
+          <div class="home-lobby-stage">
+            <nav class="home-secondary-actions" aria-label="Choose a training activity">
+              <p class="home-lobby-column-label">Train</p>
+              <a class="home-primary-action home-primary-action--secondary" id="newToChessButton" href="#puzzles" data-site-tab="puzzles" data-site-panel="puzzles" data-home-action="daily-puzzle"><span class="home-action-glyph" aria-hidden="true">&#9671;</span><span><strong>Daily Puzzle</strong><small>Practice one tactical idea</small></span><b aria-hidden="true">&#8594;</b></a>
+              <a class="home-primary-action home-primary-action--secondary" id="homeContinueLearningAction" href="#tutorial" data-site-tab="tutorial" data-site-panel="tutorial"><span class="home-action-glyph" aria-hidden="true">&#8961;</span><span><strong>Learn</strong><small>Build one useful skill</small></span><b aria-hidden="true">&#8594;</b></a>
+            </nav>
+
+            <div class="home-lobby-centerpiece" aria-hidden="true">
+              <span class="home-lobby-rank home-lobby-rank--top">N</span>
+              <span class="home-lobby-rank home-lobby-rank--bottom">8</span>
+              <div class="home-lobby-board-frame">
+                <div class="home-lobby-board board-intro" id="homeMainBoard"></div>
+                <span class="home-lobby-board-mark">N</span>
+              </div>
+              <span class="home-lobby-knight">&#9816;</span>
+            </div>
+
+            <nav class="home-primary-actions" aria-label="Start an activity">
+              <p class="home-lobby-column-label">Play</p>
+              <section class="home-play-launch" aria-label="Play chess">
+                <a class="home-primary-action is-primary" id="homePlayAction" href="#play" data-site-tab="play" data-site-panel="play" data-play-mode="quick"><span class="home-action-glyph" aria-hidden="true">&#9816;</span><span><strong>Play Chess</strong><small>Find your next game</small></span><b aria-hidden="true">&#8594;</b></a>
+                <div class="home-mode-links" aria-label="Choose a game mode">
+                  <a href="#play" data-site-tab="play" data-site-panel="play" data-play-mode="quick"><span class="home-mode-icon" aria-hidden="true">&#9670;</span><span class="home-mode-copy"><strong>Quick Match</strong><small>Open matchmaking</small></span><b aria-hidden="true">&#8594;</b></a>
+                  <a href="#play?mode=friend" data-site-tab="friendChallenge" data-site-panel="play" data-site-focus="friendChallenge"><span class="home-mode-icon" aria-hidden="true">&#9823;</span><span class="home-mode-copy"><strong>Friend Challenge</strong><small>Invite a friend</small></span><b aria-hidden="true">&#8594;</b></a>
+                  <a href="#bots" data-site-tab="bots" data-site-panel="bots"><span class="home-mode-icon" aria-hidden="true">&#9816;</span><span class="home-mode-copy"><strong>Play an AI</strong><small>Choose an opponent</small></span><b aria-hidden="true">&#8594;</b></a>
+                </div>
+              </section>
+            </nav>
           </div>
         </header>
 
-        <nav class="home-primary-actions" aria-label="Start an activity">
-          <a class="home-primary-action is-primary" id="homePlayAction" href="#play" data-site-tab="play" data-site-panel="play" data-play-mode="quick"><span class="home-action-glyph" aria-hidden="true">&#9816;</span><span><strong>Play</strong><small>Start a focused game</small></span><b aria-hidden="true">&#8594;</b></a>
-          <a class="home-primary-action" id="newToChessButton" href="#puzzles" data-site-tab="puzzles" data-site-panel="puzzles" data-home-action="daily-puzzle"><span class="home-action-glyph" aria-hidden="true">&#9671;</span><span><strong>Daily Puzzle</strong><small>Find today's pattern</small></span><b aria-hidden="true">&#8594;</b></a>
-          <a class="home-primary-action" id="homeContinueLearningAction" href="#tutorial" data-site-tab="tutorial" data-site-panel="tutorial"><span class="home-action-glyph" aria-hidden="true">&#8961;</span><span><strong>Continue Learning</strong><small>Build one useful skill</small></span><b aria-hidden="true">&#8594;</b></a>
-        </nav>
-
         <div class="home-command-grid">
-          <section class="home-progress-panel" aria-labelledby="home-progress-title">
+          <section class="home-progress-panel" id="homeProgressPanel" aria-labelledby="home-progress-title" hidden>
             <div class="home-card-heading"><div><p class="home-command-kicker">Your position</p><h2 id="home-progress-title">Progress</h2></div><span class="home-progress-summary">Small gains, clearly tracked</span></div>
             <div class="home-progress-stats" aria-label="Your chess progress">
               <span class="home-command-stat home-progress-rating"><strong id="homeMainRating">450</strong><small>Elo</small><em id="homeMainRatingMeta">Play a game to establish your rating.</em></span>
@@ -171,7 +189,7 @@
           </section>
         </div>
 
-        <section class="home-continue-section" aria-labelledby="home-continue-section-title">
+        <section class="home-continue-section" id="homeContinueSection" aria-labelledby="home-continue-section-title" hidden>
           <div class="home-section-heading"><div><p class="home-command-kicker">Continue</p><h2 id="home-continue-section-title">Where you left off</h2></div><a href="#history" data-home-action="match-history">View history</a></div>
           <div class="home-continue-strip">
             <a class="home-continue-card" id="homeContinueAction" href="#bots" data-site-tab="bots" data-site-panel="bots"><span class="home-action-glyph" aria-hidden="true">&#8634;</span><span><strong id="homeContinueTitle">Choose an AI bot</strong><small id="homeContinueNote">Start a focused game</small></span><b aria-hidden="true">&#8594;</b></a>
@@ -179,17 +197,17 @@
           </div>
         </section>
 
-        <section class="home-session-card home-command-session training-hub" id="homeSessionCard" aria-labelledby="homeSessionHeading" aria-live="polite">
-          <div class="home-session-copy"><span class="home-session-kicker">Build Your Game · Training hub</span><strong id="homeSessionHeading">Train with purpose</strong><strong class="home-session-title" id="homeSessionTitle">Your next verified activity</strong><p id="homeSessionCopy">Sign in to load your canonical training plan.</p><span class="home-session-meta" id="homeSessionMeta">Canonical progress loading</span></div>
+        <section class="home-session-card home-command-session training-hub" id="homeSessionCard" aria-labelledby="homeSessionHeading" aria-live="polite" hidden>
+          <div class="home-session-copy"><span class="home-session-kicker">Training</span><strong id="homeSessionHeading">Your next training move</strong><strong class="home-session-title" id="homeSessionTitle">Build your game, one idea at a time</strong><p id="homeSessionCopy">Sign in when you want your progress and next step saved to your account.</p><span class="home-session-meta" id="homeSessionMeta">Guest session · no progress claimed</span></div>
           <a class="button secondary" id="homeSessionAction" href="#login">Open plan</a>
-          <div class="training-hub-grid" id="homeTrainingHubMetrics" aria-label="Training hub progress">
+          <div class="training-hub-grid" id="homeTrainingHubMetrics" aria-label="Training hub progress" hidden>
             <article class="training-hub-metric"><span>Today</span><strong id="homeTrainingDaily">Daily —</strong><small id="homeTrainingDailyStatus">Sign in to load progress</small></article>
-            <article class="training-hub-metric"><span>Continue learning</span><strong id="homeTrainingLesson">Your next lesson</strong><small id="homeTrainingLessonStatus">Canonical progress is loading</small></article>
+            <article class="training-hub-metric"><span>Continue learning</span><strong id="homeTrainingLesson">Your next lesson</strong><small id="homeTrainingLessonStatus">Progress is loading</small></article>
             <article class="training-hub-metric"><span>Momentum</span><strong id="homeTrainingMomentum">Elo — · XP — · Accuracy —</strong><small>Server-settled player progress</small></article>
             <a class="training-hub-metric training-hub-milestone" id="homeTrainingMilestoneLink" href="#puzzles" data-home-action="daily-puzzle"><span>Next milestone</span><strong id="homeTrainingMilestone">Start your training plan</strong><small>Presentation milestone · not a reward claim</small></a>
           </div>
-          <div class="home-session-ritual" id="homeSessionRitual" aria-label="Today's verified training step"></div>
-          <details class="home-mission-dock" id="homeDailyGoals" aria-label="Daily and weekly missions">
+          <div class="home-session-ritual" id="homeSessionRitual" aria-label="Today's verified training step" hidden></div>
+          <details class="home-mission-dock" id="homeDailyGoals" aria-label="Daily and weekly missions" hidden>
             <summary class="home-mission-summary"><span>Daily missions</span><strong id="dailyGoalsProgress">0/3</strong></summary>
             <div class="home-mission-dock-content">
               <div class="home-mission-dock-head"><div><span class="home-mission-kicker">Today</span><strong id="dailyMissionStreak">0 day streak</strong></div></div>
