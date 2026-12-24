@@ -9,6 +9,23 @@
 The release must preserve the existing online website. It is not an offline-only
 replacement and does not replace the backend.
 
+## Live release status
+
+**LIVE — owner-confirmed production configuration.**
+
+The owner confirmed that `main` at
+`51d18fa330d7ccdb060ce2e4d4ab9d880b7b8ca9` was deployed through the existing
+production hosting arrangement and that public `/api/auth-config` now returns
+exactly these approved capabilities:
+
+- `social-legacy-profiles`
+- `social-legacy-challenges`
+- `social-legacy-connections`
+- `username-availability`
+
+No optional backend capability is enabled. No database change, migration,
+rollback, or infrastructure change is implied by this record.
+
 ## Verified production database changes
 
 The owner manually executed and independently verified each of these narrowly
@@ -56,6 +73,7 @@ contracts have separate approval and acceptance evidence.
 - Live two-account online acceptance: **DEFERRED / UNVERIFIED**.
 - End-to-end production registration: **DEFERRED / UNVERIFIED**.
 - Human matchmaking pairing: **DEFERRED / UNVERIFIED**.
+- Full hosted backup and recovery: **DEFERRED / UNVERIFIED**.
 
 They must not be described as passed in release notes, approval records, or
 deployment verification.
