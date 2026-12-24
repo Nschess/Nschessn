@@ -62,26 +62,35 @@ deployment verification.
 
 ## Owner deployment sequence
 
-1. Confirm the active hosting project, production domain, repository linkage,
-   production branch, and whether a branch push can deploy publicly. Also
-   confirm that legacy GitHub Pages from `main` cannot publish an unintended
-   second version.
-2. Set the exact capability manifest above in the Production scope; retain
-   existing server-only credentials as secrets.
-3. After a separate push authorization, create only the isolated review branch
-   with this exact command. It does not push `main`:
+1. In the existing hosting project's settings, make one combined confirmation:
+   its plan and projected usage are $0 with no paid add-ons or overage
+   commitment; its Git repository is `Nschess/Nschessn`; its **Production
+   Branch** is `main`; and its production domain is the intended NsChess site.
+   The tracked GitHub Pages workflow also uses `main`, but is static-only and
+   cannot supply the online `/api` features.
+2. In that same Production environment, retain the existing values for
+   `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`),
+   `AUTH_SITE_URL`, approved `AUTH_REDIRECT_ORIGINS`, and server-only
+   `SUPABASE_SECRET_KEY` (or its legacy alias). Set only this additional
+   non-secret value:
 
-   ```powershell
-   git push --set-upstream origin HEAD:refs/heads/release/nschess-online-dd11f50
+   ```text
+   NSCHESS_RELEASE_BACKEND_CAPABILITIES=social-legacy-profiles,social-legacy-challenges,social-legacy-connections,username-availability
    ```
 
-   Do not use `--force`, and stop if the provider indicates that this branch
-   can publish to the public production origin.
-4. Observe the branch deployment's routing before any promotion. Approve
-   production promotion only after the deployment shows the expected commit,
-   production origin, `/api/auth-config` capability manifest, and approved
-   redirect origins. Use the hosting provider's protected production-promotion
-   control or reviewed pull request; do not push directly to `main`.
+3. After explicit production-push authorization, use this direct, non-force
+   command from the checked-out release commit:
+
+   ```powershell
+   git push origin HEAD:refs/heads/main
+   ```
+
+   Stop if the hosting project does not show `main` as its Production Branch,
+   if its plan is not confirmed $0, or if the expected production domain is not
+   shown. Do not substitute another branch or provider.
+4. Observe the resulting production deployment. Its commit must match the
+   pushed commit, `/api/auth-config` must return the four-capability manifest,
+   and only the reviewed production origin and redirect origins may be active.
 
 ## Recovery and rollback
 
