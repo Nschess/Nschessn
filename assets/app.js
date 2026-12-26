@@ -5840,6 +5840,11 @@
     // identity from stale profile/local-store data after sign-out.
     let applicationAuthState = "loading";
     let applicationAuthAccount = null;
+    // Auth hydration can begin before a user completes a password sign-in.
+    // Every published account transition advances this revision so an older
+    // startup `getSession()` result cannot reset a newer authenticated user
+    // back to Guest when it eventually resolves.
+    let applicationAuthRevision = 0;
     function isApplicationAuthenticated() {
       return applicationAuthState === "authenticated" && Boolean(applicationAuthAccount);
     }
@@ -34871,6 +34876,7 @@
     }
 
     function applyAuthenticatedAccount(account, { status = "signed_out" } = {}) {
+      applicationAuthRevision += 1;
       if (!account?.username) {
         // A profile/network error is not a logout. Preserve the live account
         // and its cosmetics until Supabase can resolve the request again.
@@ -35006,9 +35012,15 @@
     }
 
     async function setupSupabaseAuthUiImpl() {
+      const hydrationRevision = applicationAuthRevision;
       const provider = getAuthProvider();
-      setStoreAuthState(provider?.getStoreState ? "unknown" : "signed_out");
-      renderAuthUi(null, true);
+      // Do not briefly hide a login that completed before delayed startup
+      // hydration begins. The listener/session result below is still wired,
+      // but a verified account already owns the visible UI.
+      if (!applicationAuthAccount) {
+        setStoreAuthState(provider?.getStoreState ? "unknown" : "signed_out");
+        renderAuthUi(null, true);
+      }
       if (!provider?.getSession) {
         applicationAuthState = "guest";
         applicationAuthAccount = null;
@@ -35023,8 +35035,19 @@
         // getSession() returning null here is an explicit signed-out result;
         // unlike an auth listener/profile error, it is safe to enable the
         // guest/local Store wallet.
-        applyAuthenticatedAccount(await provider.getSession(), { status: "signed_out" });
+        const hydratedAccount = await provider.getSession();
+        // A login, logout, or auth callback completed while this initial
+        // request was pending. That newer transition is authoritative;
+        // specifically, never turn a successful login into Guest because an
+        // older pre-login getSession() returned null.
+        if (hydrationRevision !== applicationAuthRevision) return;
+        applyAuthenticatedAccount(hydratedAccount, { status: "signed_out" });
       } catch (error) {
+        // A failed startup read can be just as stale as a delayed null
+        // result. Never erase a login or account switch that completed after
+        // this hydration began; that newer transition retains responsibility
+        // for showing a real session failure if one occurs.
+        if (hydrationRevision !== applicationAuthRevision) return;
         applicationAuthState = "error";
         applicationAuthAccount = null;
         setStoreAuthState("error");

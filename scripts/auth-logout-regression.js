@@ -5,6 +5,17 @@ const html = fs.readFileSync("index.html", "utf8");
 
 if (!/auth\.signOut\(\{\s*scope:\s*["']local["']\s*\}\)/.test(app)) throw new Error("Supabase local logout must explicitly use the local scope.");
 if (!/let authGeneration = 0/.test(app) || !/generation !== authGeneration/.test(app)) throw new Error("Auth hydration needs generation guards against stale post-logout callbacks.");
+const authSetupStart = app.indexOf("async function setupSupabaseAuthUiImpl()");
+const authSetupEnd = app.indexOf("\n    function ", authSetupStart + 1);
+const authSetupBody = authSetupStart >= 0
+  ? app.slice(authSetupStart, authSetupEnd >= 0 ? authSetupEnd : undefined)
+  : "";
+if (!/let applicationAuthRevision = 0/.test(app)
+  || !/applicationAuthRevision \+= 1;/.test(app)
+  || !/const hydrationRevision = applicationAuthRevision;/.test(authSetupBody)
+  || !/hydrationRevision !== applicationAuthRevision/.test(authSetupBody)) {
+  throw new Error("A stale startup session hydration must not reset a newer authenticated account.");
+}
 if (!/let pendingSession = null/.test(app)
   || !/let pendingSessionGeneration = 0/.test(app)
   || !/pendingSession = data\.session/.test(app)
