@@ -12,7 +12,8 @@ if (!/let pendingSession = null/.test(app)
   || !/Ignored stale signed-out event after newer session/.test(app)) {
   throw new Error("A newly accepted login session must remain protected while delayed logout events are drained.");
 }
-if (!/const current = await supabase\.auth\.getSession\(\)\.catch\(/.test(app)
+if (!/const current = await supabase\.auth\.getSession\(\)\s*\.catch\(\(error\)/.test(app)
+  || !/Session revalidation was unavailable; retained current account/.test(app)
   || !/Ignored stale signed-out event; current session restored/.test(app)) {
   throw new Error("A delayed signed-out event must revalidate the current Supabase session before it can clear a newer account.");
 }

@@ -33328,6 +33328,20 @@
         return serverError;
       };
 
+      // Supabase returns an error rather than a session-null result when an
+      // expired access token cannot be refreshed. Only a retryable transport
+      // failure may retain the in-memory account; invalid, revoked, or absent
+      // credentials still need the normal signed-out path.
+      const isTransientSessionReadError = (error) => {
+        const status = Number(error?.status || error?.statusCode || error?.response?.status || 0);
+        const code = String(error?.code || "").toLowerCase();
+        const message = String(error?.message || error?.name || "").toLowerCase();
+        if ([400, 401, 403, 404, 422].includes(status)) return false;
+        if (/invalid.*(?:refresh|token)|(?:refresh|token).*not found|session.*missing|session.*not found|token.*revoked|jwt.*invalid|unauthori[sz]ed|forbidden/.test(`${code} ${message}`)) return false;
+        if (status === 408 || status === 429 || status >= 500) return true;
+        return /network|fetch|offline|timeout|timed out|temporar|connection|transport|retry/.test(`${code} ${message}`);
+      };
+
       const clearSupabaseBrowserAuthStorage = () => {
         [localStorage, sessionStorage].forEach((storage) => {
           try {
@@ -34390,8 +34404,33 @@
                     // solely from it. Re-read the client's current session: a
                     // live, newer session wins; only a confirmed null session may
                     // transition the shared application state to Guest.
-                    const current = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+                    // `getSession()` can attempt a refresh when the access
+                    // token is near expiry. A transient transport or SDK
+                    // failure is *not* proof that the user signed out. The
+                    // previous implementation converted that error to a null
+                    // session, which then cleared a valid account from the UI
+                    // a few moments after login. Keep the existing account in
+                    // its safe error state until Supabase gives an explicit
+                    // session-null result or a later event revalidates it.
+                    const current = await supabase.auth.getSession()
+                      .catch((error) => ({ data: { session: null }, error }));
                     if (generation !== authGeneration) return;
+                    if (current?.error && isTransientSessionReadError(current.error)) {
+                      authDebug("Session revalidation was unavailable; retained current account", {
+                        message: current.error?.message || "unknown"
+                      });
+                      callback(null, { status: "error", error: current.error });
+                      return;
+                    }
+                    if (current?.error) {
+                      authDebug("Session revalidation rejected the current account", {
+                        code: current.error?.code || "",
+                        status: Number(current.error?.status || current.error?.statusCode || 0)
+                      });
+                      clearSession({ clearAuthStorage: false });
+                      callback(null, { status: "signed_out" });
+                      return;
+                    }
                     const currentSession = current?.data?.session || null;
                     if (currentSession?.user) {
                       try {
@@ -34429,14 +34468,11 @@
                         }
                       }
                     }
-                    clearSession({
-                      clearAuthStorage: false,
-                      // Keep a page's last accepted session available for
-                      // recovery when a broadcast from another Playwright
-                      // context/tab clears only that context's Supabase
-                      // storage. Explicit local logout clears it above.
-                      preserveActiveSession: Boolean(activeSession?.user?.id && applicationAuthAccount)
-                    });
+                    // Both the SDK's persistent session and an in-memory
+                    // refresh attempt have now confirmed that this session is
+                    // gone. This is the only path that may clear the accepted
+                    // account after an unsolicited SIGNED_OUT event.
+                    clearSession({ clearAuthStorage: false });
                     callback(null, { status: "signed_out" });
                     return;
                   }
